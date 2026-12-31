@@ -9,7 +9,7 @@ The implementation is split into four sequential OpenSpec changes:
 3. `add-world-exploration` — Tiled district, movement, collision, camera, and interactions
 4. `add-canvas-ui-and-saves` — canvas UI, dialogue choices, browser saves, audio, and QA
 
-The bootstrap toolchain and deterministic simulation core are in place; world and UI changes build on them in order.
+All four changes are implemented: the deterministic simulation core, the Tiled world layer, the in-canvas UI and dialogue/screens, browser saves and file import/export, gesture-gated audio, and the startup content-validation error screen. The vertical slice is playable from the title screen through sales, restock, charity, police encounters, arrest recovery, and save/load. Host-side manual browser QA is still tracked in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md) (the agent container has no browser binary).
 
 ## Requirements
 
@@ -24,7 +24,7 @@ The bootstrap toolchain and deterministic simulation core are in place; world an
 - [Architecture critique and resolution map](ARCHITECTURE_CRITICE.md)
 - [Product notes](NOTES.md)
 - [Manual QA checklist](docs/qa/vertical-slice-checklist.md)
-- [OpenSpec change plans](openspec/changes/)
+- [Archived OpenSpec changes](openspec/changes/archive/)
 - [OpenSpec project configuration](openspec/config.yaml)
 
 ## Project structure
@@ -40,6 +40,15 @@ The Vite app uses a single package with explicit layers and path aliases:
 | `@platform/*` | `src/platform/` | Browser/storage adapters implementing core ports |
 
 Aliases are configured in `tsconfig.json`, `vite.config.ts`, and `vitest.config.ts`. The trajectory is tracked in [docs/architecture.md](docs/architecture.md).
+
+## Playing the vertical slice
+
+- **Title screen:** `New Game`, `Continue` (most recent valid save; disabled with a readable message when none exist), and `Load Game`. Open with `?seed=candyland` or `?seed=lucky` to apply a QA seed; during `npm run dev`, the title also shows a dev-only seed field.
+- **Controls:** `WASD` or arrow keys move; `E` / `Enter` / `Space` interact or confirm; `Escape` cancels the top modal or opens/closes pause; `I` or `Tab` opens inventory while playing; `P` toggles pause; mouse clicks/hover work on all buttons, lists, and quantity controls.
+- **Stream:** talk to Mara to sell candy, visit the supplier to buy stock, visit the charity to donate, and resolve police encounters with a bribe or arrest. The HUD shows money, heat with numeric/label bands (`Low`/`Watch`/`High`/`Critical`/`Bust`), day/time, district, and the interaction prompt.
+- **Saves:** three manual slots (`slot-1`..`slot-3`) plus `autosave` under `localStorage` keys `candyland:save:<slotId>`. Saving is blocked in police encounters/arrest; autosave fires when any valid command advances `clock.day` while playing. The save/load screen supports Load/Delete/Export/Import per slot (autosave omits Save/Import), overwrite/delete confirmations, corrupt-slot badges, and `Export Current Session` even when storage is unavailable.
+- **Audio:** Web Audio unlocks only on the first title-screen gesture, plays synthesized confirm/cancel/error tones, suspends when the tab is hidden, mutes from the pause menu, and degrades silently if Web Audio is missing.
+- **QA seeds:** default content yields first-sale success for `?seed=candyland` and rejection for `?seed=lucky`; full AC1–AC18 steps are in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md).
 
 ## Setup and development
 
@@ -90,9 +99,11 @@ Core boundary enforcement has three layers:
 
 `typescript` is the TypeScript 7.1 compiler used by `tsc`. The `typescript6` alias, `.npmrc`, and `scripts/eslint-ts6-compat.cjs` provide the classic TypeScript API still required by the typescript-eslint 8.x parser; keep them together when upgrading the toolchain.
 
+The automated suite covers the simulation core, content/map contracts, integration/replay flows, `GameStore`/`InputMap`/input precedence and suppression, `AudioManager`, the localStorage/browser file/clock/ID adapters, UI selectors and dialogue/modal/toast controllers, and the bitmap font/layout contract. No new runtime dependencies were added, so `Dockerfile` and `docker-compose.yml` remain unchanged for this change.
+
 ## WebGL requirement
 
-CandyLand uses Phaser 4.3 with `type: Phaser.WEBGL` and does not silently fall back to the deprecated Canvas renderer. `src/main.ts` checks WebGL availability before creating a blank Phaser game. If WebGL is unavailable or initialization fails, the page shows an accessible DOM alert explaining that WebGL is required instead of rendering a canvas.
+CandyLand uses Phaser 4.3 with `type: Phaser.WEBGL` and does not silently fall back to the deprecated Canvas renderer. The canvas uses a `640×360` logical size (2× world camera) with `pixelArt` nearest filtering, integer-friendly scaling at `1280×720` (2×) and `1920×1080` (3×), and a preloaded `.fnt`/`.png` bitmap font under `public/assets/fonts/`. `src/main.ts` validates content first and shows an accessible DOM error screen listing content validation issues (no playable session starts); it also checks WebGL availability before creating the Phaser game and shows an explicit WebGL fallback message if the renderer is unavailable.
 
 ## Docker development environment
 
@@ -109,7 +120,7 @@ Notes for container use:
 - Compose publishes `127.0.0.1:5173` and `127.0.0.1:4173` by default. Set `OPENCODE_DEV_BIND=0.0.0.0` to expose them on the host network.
 - The Dockerfile asserts Node.js `>=22.20.0` at image build time.
 
-Verification limits in the agent container: the `docker` CLI is unavailable, so Docker-level verification (`docker compose config`/image build) is a host-side step; `Dockerfile` and `docker-compose.yml` were reviewed statically and the Node assertion was tested locally. No browser binary is installed either, so live WebGL canvas rendering, DOM fallback display, nested-subpath serving, and browser console-error checks remain host/manual QA. Automated checks cover the production build, unit/content/integration tests, typechecking, lint, boundaries, and OpenSpec validation; no automated nested-subpath browser check is claimed.
+Verification limits in the agent container: the `docker` CLI is unavailable, so Docker-level verification (`docker compose config`/image build) is a host-side step; `Dockerfile` and `docker-compose.yml` were reviewed statically and the Node assertion was tested locally. No browser binary is installed either, so live WebGL canvas rendering, visual widget/screen layout at 720p/1080p, DOM fallback display, nested-subpath serving, file-picker gestures, audio gesture/mute behavior, and browser console-error checks remain host/manual QA (see the QA checklist results log). Automated checks cover the production build, unit/content/integration/UI/platform tests, typechecking, lint, boundaries, and OpenSpec validation; no automated nested-subpath browser check is claimed.
 
 ## OpenSpec workflow
 

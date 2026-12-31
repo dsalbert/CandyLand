@@ -2,12 +2,10 @@ import Phaser from 'phaser';
 import type { ContentRegistry } from '@core/content/ContentRegistry';
 import { interactionId, npcId } from '@core/types/ids';
 import { GameStore } from '../GameStore';
-import {
-  BRIDGE_EVENT_NAMES,
-  PhaserEventBridge,
-} from '../PhaserEventBridge';
+import { PhaserEventBridge } from '../PhaserEventBridge';
 import { getGameContext } from '../gameContext';
-import { InputMap } from '../input/InputMap';
+import type { InputMap } from '../input/InputMap';
+import type { WorldInputState } from '../WorldInputState';
 import { CollisionLayers } from '../world/CollisionLayers';
 import {
   InteractionController,
@@ -30,17 +28,14 @@ export class WorldScene extends Phaser.Scene {
   private content!: ContentRegistry;
   private bridge!: PhaserEventBridge;
   private inputMap!: InputMap;
+  private worldInput!: WorldInputState;
   private playerController!: PlayerController;
   private interactionController!: InteractionController;
   private playerSprite!: Phaser.GameObjects.Image;
-  private promptText!: Phaser.GameObjects.Text;
   private syncAccumulatorMs = 0;
   private unsubscribeBridge: (() => void) | undefined;
-  private readonly onInputBlockedChanged = (blocked: unknown): void => {
-    if (typeof blocked === 'boolean' && this.interactionController) {
-      this.interactionController.setBlocked(blocked);
-    }
-  };
+  private unsubscribeWorldInput: (() => void) | undefined;
+  private lastPromptText = '';
 
   constructor() {
     super({ key: 'WorldScene' });
@@ -50,6 +45,8 @@ export class WorldScene extends Phaser.Scene {
     const context = getGameContext(this.registry);
     this.store = context.store;
     this.content = context.content;
+    this.inputMap = context.inputMap;
+    this.worldInput = context.worldInput;
     const state = this.store.getState();
     const district = this.content.getDistrict(state.player.districtId);
     const mapContract = this.content.getMap(district.tilemapKey);
@@ -70,10 +67,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.bridge = new PhaserEventBridge(this.events);
     this.unsubscribeBridge = this.bridge.connectStore(this.store);
-    this.events.on(
-      BRIDGE_EVENT_NAMES.INPUT_BLOCKED_CHANGED,
-      this.onInputBlockedChanged,
-    );
+    this.bridge.setInputBlocked(this.worldInput.isBlocked());
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, district.bounds.widthPx, district.bounds.heightPx);
@@ -149,36 +143,68 @@ export class WorldScene extends Phaser.Scene {
       },
       onActivate: this.bridge.createInteractionHandler(),
     });
-    this.interactionController.setBlocked(this.bridge.isInputBlocked());
-
-    this.inputMap = new InputMap();
-
-    this.promptText = this.add
-      .text(0, 0, '', {
-        fontFamily: 'monospace',
-        fontSize: '8px',
-        color: '#fff0f6',
-        backgroundColor: '#261437',
-        padding: { x: 2, y: 1 },
-      })
-      .setOrigin(0.5, 1)
-      .setDepth(1000)
-      .setVisible(false);
+    this.interactionController.setBlocked(this.worldInput.isBlocked());
+    this.unsubscribeWorldInput = this.worldInput.subscribe((blocked) => {
+      this.interactionController.setBlocked(blocked);
+      this.bridge.setInputBlocked(blocked);
+      if (blocked && this.lastPromptText !== '') {
+        this.lastPromptText = '';
+        this.bridge.emitPromptChanged('');
+      }
+    });
 
     camera.centerOn(this.playerSprite.x, this.playerSprite.y);
     camera.startFollow(this.playerSprite, true, 0.15, 0.15);
 
     this.events.once('shutdown', () => {
       this.store.flushPlayerTransform();
-      this.inputMap.destroy();
       this.unsubscribeBridge?.();
-      this.events.off(
-        BRIDGE_EVENT_NAMES.INPUT_BLOCKED_CHANGED,
-        this.onInputBlockedChanged,
-      );
+      this.unsubscribeWorldInput?.();
+      this.unsubscribeBridge = undefined;
+      this.unsubscribeWorldInput = undefined;
     });
 
     this.scene.launch('UIScene');
+  }
+
+  /** Called by UIScene when a world Interact key is routed to world context. */
+  activateNearbyInteraction(): boolean {
+    if (!this.interactionController || !this.playerController) return false;
+    const state = this.store.getState();
+    if (state.status !== 'playing' || this.worldInput.isBlocked()) {
+      return false;
+    }
+    const activation = this.interactionController.activateNearest(
+      this.playerController.getTransform(),
+    );
+    return activation !== null;
+  }
+
+  /** Re-synchronizes the transient world view after loading or starting a session. */
+  syncFromState(): void {
+    if (!this.playerController || !this.playerSprite) return;
+    const state = this.store.getState();
+    const player = state.player;
+    this.playerController.setTransform({
+      x: player.x,
+      y: player.y,
+      facing: player.facing,
+    });
+    this.playerSprite
+      .setPosition(player.x, player.y)
+      .setDepth(player.y)
+      .setFlipX(player.facing === 'left');
+    this.syncAccumulatorMs = 0;
+    this.cameras.main.centerOn(player.x, player.y);
+    const prompt = this.interactionController.update({
+      x: player.x,
+      y: player.y,
+    });
+    const promptText = prompt ? prompt.text : '';
+    if (promptText !== this.lastPromptText) {
+      this.lastPromptText = promptText;
+      this.bridge.emitPromptChanged(promptText);
+    }
   }
 
   override update(_time: number, delta: number): void {
@@ -187,10 +213,9 @@ export class WorldScene extends Phaser.Scene {
     const statusBlocked = state.status !== 'playing';
     const blocked =
       statusBlocked ||
-      this.bridge.isInputBlocked() ||
+      this.worldInput.isBlocked() ||
       this.interactionController.isBlocked();
 
-    const interactPressed = this.inputMap.consumeInteract();
     const movementInput = this.inputMap.getMovementInput();
     const previousFacing = this.playerController.facing;
     const result = this.playerController.update(delta, movementInput, blocked);
@@ -221,20 +246,10 @@ export class WorldScene extends Phaser.Scene {
       x: result.x,
       y: result.y,
     });
-    if (prompt && !blocked) {
-      this.promptText
-        .setText(prompt.text)
-        .setPosition(prompt.target.x, prompt.target.y - 20)
-        .setVisible(true);
-    } else {
-      this.promptText.setVisible(false);
-    }
-
-    if (interactPressed && !blocked) {
-      this.interactionController.activateNearest({
-        x: result.x,
-        y: result.y,
-      });
+    const promptText = prompt && !blocked ? prompt.text : '';
+    if (promptText !== this.lastPromptText) {
+      this.lastPromptText = promptText;
+      this.bridge.emitPromptChanged(promptText);
     }
   }
 }

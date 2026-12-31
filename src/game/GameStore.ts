@@ -9,7 +9,8 @@ import type {
   SaveSessionResult,
 } from '@core/session/GameSession';
 import type { GameState } from '@core/state/GameState';
-import type { SaveSlotId } from '@core/state/SaveEnvelope';
+import type { SaveEnvelope, SaveSlotId } from '@core/state/SaveEnvelope';
+import type { SaveSlotMetadata } from '@core/save/SaveSlotMetadata';
 import type { Facing } from '@core/types/common';
 
 export type StoreListener = (state: GameState, previous: GameState) => void;
@@ -290,6 +291,52 @@ export class GameStore {
     this.applyState(result.state);
     this.emitEvents(result.events);
     return result;
+  }
+
+  async continue(): Promise<LoadSessionResult | null> {
+    const result = await this.session.continue();
+    if (!result) return null;
+    this.pendingTransform = undefined;
+    this.applyState(result.state);
+    this.emitEvents(result.events);
+    return result;
+  }
+
+  async deleteSave(slotId: SaveSlotId): Promise<void> {
+    await this.session.deleteSave(slotId);
+  }
+
+  async exportSave(slotId: SaveSlotId): Promise<string> {
+    return this.session.exportSave(slotId);
+  }
+
+  async importSave(
+    jsonText: string,
+    targetSlotId: SaveSlotId,
+  ): Promise<SaveEnvelope> {
+    return this.session.importSave(jsonText, targetSlotId);
+  }
+
+  async listSlots(): Promise<SaveSlotMetadata[]> {
+    return this.session.listSlots();
+  }
+
+  recordPlaytime(activeVisibleMs: number): void {
+    if (this.session.hasActiveSession()) {
+      this.session.recordPlaytime(activeVisibleMs);
+    }
+  }
+
+  getPlaytimeMs(): number {
+    return this.session.getPlaytimeMs();
+  }
+
+  getLastAutosaveError(): unknown {
+    return this.session.getLastAutosaveError();
+  }
+
+  canSave(): boolean {
+    return this.session.canSave();
   }
 
   private applyState(nextState: GameState): void {

@@ -1,15 +1,15 @@
 import type { MovementInput } from '@game/world/PlayerController';
+import { FILE_DIALOG_OPEN_EVENT } from '@platform/browser/file-events';
 
-/**
- * Platform/file-dialog adapters opening the native file picker dispatch this
- * window event so held world keys are cleared while the OS dialog has focus.
- */
-export const FILE_DIALOG_OPEN_EVENT = 'candyland:file-dialog-open';
+export { FILE_DIALOG_OPEN_EVENT };
 
 export interface InputDomEvent {
   code?: string;
   key?: string;
   repeat?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
   visibilityState?: string;
   hidden?: boolean;
   preventDefault?: () => void;
@@ -65,6 +65,7 @@ export const HANDLED_KEY_CODES: ReadonlySet<string> = new Set([
   'Space',
   'Escape',
   'Tab',
+  'Backspace',
 ]);
 
 const FALLBACK_KEY_CODES: Readonly<Record<string, string>> = {
@@ -84,6 +85,7 @@ const FALLBACK_KEY_CODES: Readonly<Record<string, string>> = {
   spacebar: 'Space',
   escape: 'Escape',
   tab: 'Tab',
+  backspace: 'Backspace',
 };
 
 function resolveKeyCode(event: InputDomEvent): string | undefined {
@@ -109,29 +111,50 @@ function getDefaultDocument(): InputDocumentTarget | undefined {
 }
 
 /**
- * World keyboard state with explicit preventDefault handling, edge-triggered
- * Interact, and held-key clearing on blur, hidden visibility, and file dialogs.
+ * Keyboard state and edge-triggered press queues shared by the world and UI.
+ *
+ * - Held movement keys feed continuous movement.
+ * - Handled key presses are queued once per physical press for precedence
+ *   routing; `consumeInteract()` remains available for world-focused callers.
+ * - Printable characters/backspace are queued separately for canvas text inputs.
+ * - Handled keys call preventDefault; held keys and queues clear on blur,
+ *   hidden visibility, and file-dialog open.
  */
 export class InputMap {
   private readonly windowTarget: InputEventTarget | undefined;
   private readonly documentTarget: InputDocumentTarget | undefined;
   private readonly fileDialogTarget: InputEventTarget | undefined;
   private readonly heldKeys = new Set<string>();
-  private interactQueued = false;
+  private readonly pressedKeyQueue: string[] = [];
+  private readonly textQueue: string[] = [];
+  private readonly releasedKeyQueue: string[] = [];
   private destroyed = false;
 
   private readonly onKeyDown = (event: InputDomEvent): void => {
     const code = resolveKeyCode(event);
+
+    // Capture text entry characters for canvas text fields (amount/dev seed).
+    if (event.key === 'Backspace') {
+      this.textQueue.push('\b');
+    } else if (
+      typeof event.key === 'string' &&
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      this.textQueue.push(event.key);
+    }
+
     if (!code || !HANDLED_KEY_CODES.has(code)) return;
     event.preventDefault?.();
+    // Repeats never re-arm held state (e.g. after blur/visibility/file-dialog
+    // clearing) and never queue a fresh edge-triggered press.
+    if (event.repeat) return;
     const wasHeld = this.heldKeys.has(code);
     this.heldKeys.add(code);
-    if (
-      !wasHeld &&
-      !event.repeat &&
-      (INTERACT_CODES as readonly string[]).includes(code)
-    ) {
-      this.interactQueued = true;
+    if (!wasHeld) {
+      this.pressedKeyQueue.push(code);
     }
   };
 
@@ -139,6 +162,9 @@ export class InputMap {
     const code = resolveKeyCode(event);
     if (!code) return;
     this.heldKeys.delete(code);
+    if (HANDLED_KEY_CODES.has(code)) {
+      this.releasedKeyQueue.push(code);
+    }
   };
 
   private readonly onBlur = (): void => {
@@ -187,9 +213,44 @@ export class InputMap {
 
   /** Returns true once per physical press of E/Enter/Space. */
   consumeInteract(): boolean {
-    if (!this.interactQueued) return false;
-    this.interactQueued = false;
+    const index = this.pressedKeyQueue.findIndex((code) =>
+      (INTERACT_CODES as readonly string[]).includes(code),
+    );
+    if (index === -1) return false;
+    this.pressedKeyQueue.splice(index, 1);
     return true;
+  }
+
+  /** Pops the next edge-triggered handled game key, if any. */
+  consumePressedKey(): string | undefined {
+    return this.pressedKeyQueue.shift();
+  }
+
+  /** Removes a queued press when a trusted DOM handler already consumed it. */
+  discardQueuedKey(code: string): boolean {
+    const index = this.pressedKeyQueue.lastIndexOf(code);
+    if (index === -1) return false;
+    this.pressedKeyQueue.splice(index, 1);
+    return true;
+  }
+
+  /** Pops the next printable character / backspace token for text inputs. */
+  consumeTextInput(): string | undefined {
+    return this.textQueue.shift();
+  }
+
+  discardTextInput(): void {
+    this.textQueue.length = 0;
+  }
+
+  /** Returns edge-triggered key-up codes since the last call (for suppression). */
+  consumeReleasedKeys(): string[] {
+    if (this.releasedKeyQueue.length === 0) return [];
+    return this.releasedKeyQueue.splice(0, this.releasedKeyQueue.length);
+  }
+
+  hasPendingKeys(): boolean {
+    return this.pressedKeyQueue.length > 0 || this.textQueue.length > 0;
   }
 
   isHeld(code: string): boolean {
@@ -198,7 +259,9 @@ export class InputMap {
 
   clearHeldKeys(): void {
     this.heldKeys.clear();
-    this.interactQueued = false;
+    this.pressedKeyQueue.length = 0;
+    this.textQueue.length = 0;
+    this.releasedKeyQueue.length = 0;
   }
 
   notifyFileDialogOpen(): void {

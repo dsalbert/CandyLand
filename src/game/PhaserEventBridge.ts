@@ -12,6 +12,7 @@ export const BRIDGE_EVENT_NAMES = {
   INTERACTION_ACTIVATED: 'candyland:interaction-activated',
   INTERACTION_ACTIVATED_PREFIX: 'candyland:interaction:',
   INPUT_BLOCKED_CHANGED: 'candyland:input-blocked-changed',
+  PROMPT_CHANGED: 'candyland:prompt-changed',
 } as const;
 
 /**
@@ -52,6 +53,10 @@ export class PhaserEventBridge {
     return (activation) => {
       this.emitInteractionActivated(activation);
     };
+  }
+
+  emitPromptChanged(text: string): void {
+    this.events.emit(BRIDGE_EVENT_NAMES.PROMPT_CHANGED, text);
   }
 
   isInputBlocked(): boolean {

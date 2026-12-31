@@ -5,11 +5,13 @@ export { gameContentDataset };
 export { CONTENT_VERSION } from './content-version';
 export { downtownMapContract } from './dataset';
 
+/**
+ * Builds a validated registry from the shipped dataset. Kept lazy (never
+ * instantiated at module evaluation) so startup validation errors can be
+ * caught and rendered by the startup error screen.
+ */
 export function createGameContentRegistry(): ContentRegistry {
   return new ContentRegistry(gameContentDataset);
 }
 
 export const buildContentRegistry = createGameContentRegistry;
-export const gameContentRegistry = createGameContentRegistry();
-export const contentRegistry = gameContentRegistry;
-export const gameContent = gameContentRegistry;

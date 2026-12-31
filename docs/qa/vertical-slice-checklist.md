@@ -1,9 +1,9 @@
 # CandyLand Vertical Slice — Manual QA Checklist
 
-- **Status:** Ready for execution after `add-canvas-ui-and-saves` is implemented
+- **Status:** Implementation complete (2026-12-31). Automated checks pass in the agent container; **manual browser execution is pending/skipped in the agent container because no browser binary is installed** — run this checklist on a host desktop with Chromium/Firefox (and Safari where available).
 - **Scope:** Acceptance criteria AC1–AC18 from `docs/architecture.md`
 - **Target browsers:** Current desktop Chromium and Firefox (Safari where available), at `1280×720` and `1920×1080`
-- **Local commands (after implementation):**
+- **Commands:**
   - `npm run dev` (dev server binds `0.0.0.0`; open the printed URL)
   - `npm run build && npm run preview`
   - `npm run test`, `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`
@@ -21,18 +21,19 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 
 ## Automated prerequisites
 
-- [ ] `npm run test` passes.
-- [ ] `npm run typecheck` and `npm run typecheck:core` pass.
-- [ ] `npm run lint` and `npm run check:boundaries` pass (including boundary violation fixtures failing as expected).
-- [ ] `npm run build` passes.
-- [ ] `npx openspec validate --all --strict` passes.
+- [x] `npm run test` passes (includes core/content/integration/UI selectors, dialogue controller, modal stack, input precedence/suppression, audio manager, localStorage/file-adapter mocks, and font/layout contract tests).
+- [x] `npm run typecheck` and `npm run typecheck:core` pass.
+- [x] `npm run lint` and `npm run check:boundaries` pass (including boundary violation fixtures failing as expected).
+- [x] `npm run build` passes.
+- [x] `npx openspec validate add-canvas-ui-and-saves --strict` passes.
+- [ ] Host/manual browser checks below (not executable inside the agent container; no browser binary).
 
 ## Acceptance criteria checklist
 
 ### AC1 — Start a new game
 
 - [ ] Load the title screen; confirm New Game, Continue, and Load Game are visible.
-- [ ] Select New Game with default seed; confirm the district renders, player is at spawn, and HUD shows money `30`, heat `0` with label `Low`, day/time `Day 1 08:00`, district name, and inventory `10` candies.
+- [ ] Select New Game with default seed; confirm the district renders, player is at spawn, and HUD shows money `30`, heat `0` with label `Low`, day/time `Day 1 08:00`, and district name. Open inventory (`I`/`Tab`) and confirm it shows `Sour Strawberry x10`.
 - [ ] Reload with `?seed=lucky` and start New Game; confirm the session seed is `lucky` (DEV seed display or core test evidence).
 
 ### AC2 — Move and collide
@@ -106,10 +107,12 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 - [ ] Export an occupied slot; confirm a JSON download contains the `candyland-save` envelope.
 - [ ] Import that file into a different manual slot; confirm the target slot receives it (target `slotId` wins) and `saveId` is preserved.
 - [ ] Import malformed JSON, a missing-field file, and an unsupported version; confirm readable errors and existing slots unchanged.
+- [ ] Import the same file twice into a slot (confirming overwrite the second time) and confirm the file picker processes the second selection.
 - [ ] Confirm importing into `autosave` is rejected and the `autosave` row offers Load/Delete/Export but not Save or Import.
 - [ ] Corrupt one stored slot via DevTools (`localStorage.setItem('candyland:save:slot-2', '{bad json')`); open the save/load screen and confirm slot 2 shows an error entry while other slots remain usable.
 - [ ] Confirm overwrite and delete both require confirmation and canceling leaves data unchanged.
-- [ ] Simulate unavailable storage (block `localStorage` via DevTools/private mode); confirm a readable warning, disabled slot actions, and that Export Current Session still downloads the in-memory envelope.
+- [ ] Quota failure: occupy a slot, then in DevTools override `Storage.prototype.setItem` to throw `new DOMException('Quota exceeded', 'QuotaExceededError')` (or fill storage) and attempt to save/import; confirm a readable quota error appears, the existing slot is unchanged, and the UI remains usable.
+- [ ] Simulate unavailable storage (block `localStorage` via DevTools/private mode); confirm a readable warning, disabled slot actions, and that Export Current Session still downloads the in-memory envelope (with a valid in-memory session active).
 
 ### AC14 — Deterministic simulation
 
@@ -141,9 +144,9 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 
 ## Cross-cutting checks
 
-- [ ] Input precedence: `Escape` closes the top non-blocking modal before opening pause and never dismisses police encounter/arrest; `P` and `I`/`Tab` are ignored in modals, dialogue, `policeEncounter`, title, and `arrested`; closing a dialogue with Enter/E/Space does not immediately re-interact with the nearby NPC; `Tab` does not move browser focus while playing; arrows/space do not scroll the page.
-- [ ] Audio: mute toggle works; hidden tab suspends audio; unsupported Web Audio produces no errors.
-- [ ] File picker: Import opens the OS picker from the direct click/key gesture; canceling restores focus; importing the same file twice works.
+- [ ] Input precedence: `Escape` closes the top non-blocking modal before opening pause (and cancels an open overwrite/delete confirmation before closing save/load) and never dismisses police encounter/arrest; `P` and `I`/`Tab` are ignored in modals, dialogue, `policeEncounter`, title, and `arrested`; closing a dialogue with Enter/E/Space does not immediately re-interact with the nearby NPC; `Tab` does not move browser focus while playing; arrows/space do not scroll the page.
+- [ ] Audio: before any title click/keypress, DevTools shows no running AudioContext and no sound plays; after the first gesture tones play on confirm/cancel/error; mute toggle works; hidden tab suspends audio; unsupported Web Audio produces no errors.
+- [ ] File picker: Import opens the OS picker from the direct click/key gesture; canceling restores focus to the Import control/screen; importing the same file twice works.
 - [ ] Resolution: all screens fit without scrolling/clipping at `1280×720` and `1920×1080`; bitmap font renders crisply.
 - [ ] Console: no unexpected errors or warnings during the full pass.
 
@@ -151,4 +154,5 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 
 | Date | Browser/version | Viewport | Result | Notes/follow-ups |
 |---|---|---|---|---|
+| 2026-12-31 | Agent container (no browser binary) | — | Skipped (automated checks only) | Manual browser checklist cannot be executed inside the agent container per AGENTS.md. Host/manual QA remains pending; automated test/typecheck/lint/boundaries/build/OpenSpec validation passed. |
 | | | | | |

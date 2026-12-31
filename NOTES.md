@@ -41,11 +41,12 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 
 ## Technology
 
-- **Stack:** TypeScript 7.1 + Vite 8.4 + Vitest 5.1 + Phaser 4.3 (WebGL), with in-canvas Phaser UI for the first version at a `640×360` logical resolution (`320×180` world view) and a bitmap font.
+- **Stack:** TypeScript 7.1 + Vite 8.4 + Vitest 5.1 + Phaser 4.3 (WebGL), with in-canvas Phaser UI for the first version at a `640×360` logical resolution (`320×180` world view) and a preloaded `.fnt`/`.png` bitmap font under `public/assets/fonts/`.
 - **Architecture:** Framework-agnostic simulation core using commands, events, serializable state, action-based time, seeded `mulberry32` RNG, content validation, and versioned saves. Ports live in `src/core/ports/`.
-- **Presentation:** Phaser scenes/Tiled maps for the city; reusable canvas UI widgets for HUD, dialogue, inventory, sales, supplier, save/load, police, charity, and arrest screens.
-- **Persistence:** JSON save envelope behind a storage port; `localStorage` for the MVP, IndexedDB later if needed; JSON export/import with explicit target-slot handling; three manual slots plus one autosave slot.
-- **Browser target:** Static production build with no backend for the MVP and `base: './'` for subpath hosting. The in-game internet-sales channel is simulated logic, not real networking.
+- **Presentation:** Phaser scenes/Tiled maps for the city; reusable canvas theme/widgets (`Panel`, `Label`, `Button`, `ProgressBar`, `QuantitySelector`, `Modal`, `ListView`, `Toast`, plus canvas `TextInput`) for HUD, title, dialogue, inventory, sales, supplier, save/load, pause, police, charity, and arrest screens. Modal input precedence, post-close suppression, and blur/file-dialog key clearing live in `src/game/input/` and `src/ui/ModalStack.ts`.
+- **Persistence:** JSON save envelope behind a storage port; `LocalStorageSaveStorage` uses fixed `candyland:save:<slotId>` keys for three manual slots plus one autosave slot, with per-slot corrupt isolation and typed quota/unavailable errors; IndexedDB can be added later. JSON export uses an object-URL download, import uses a persistent hidden file input clicked synchronously from the trusted gesture, and active-session export works without storage.
+- **Audio:** `AudioManager` constructs Web Audio only on the first trusted title-screen gesture, synthesizes confirm/cancel/error tones, supports pause-menu mute and hidden-tab suspension, and degrades silently when Web Audio is unavailable.
+- **Browser target:** Static production build with no backend for the MVP and `base: './'` for subpath hosting. The in-game internet-sales channel is simulated logic, not real networking. Content validation failures show a readable DOM issue list before any session starts; WebGL-unavailable still shows the explicit fallback message.
 - **WASM:** Not required initially. A Rust/WASM simulation core can be added later if profiling shows a real need.
 - **Environment:** Node `>=22.20.0`; Docker/compose provide the reproducible dev environment with Vite/preview servers bound to `0.0.0.0` inside the container.
 - **Architecture spec:** [docs/architecture.md](docs/architecture.md)
@@ -55,9 +56,9 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 
 The original `add-vertical-slice` plan was split into four sequential changes:
 
-1. [`bootstrap-project`](openspec/changes/bootstrap-project/) — toolchain, `base: './'`, core boundary enforcement, Docker alignment (implemented; archive after review).
-2. [`add-simulation-core`](openspec/changes/add-simulation-core/) — pure deterministic rules, clocks, RNG, content validation, inventory/sales/risk/save contracts.
-3. [`add-world-exploration`](openspec/changes/add-world-exploration/) — Tiled map contract, movement/collision/camera, interaction targets, transform sync.
-4. [`add-canvas-ui-and-saves`](openspec/changes/add-canvas-ui-and-saves/) — canvas UI, dialogue choices, all screens, browser saves, audio, QA.
+1. [`bootstrap-project`](openspec/changes/archive/2026-12-31-bootstrap-project/) — toolchain, `base: './'`, core boundary enforcement, Docker alignment (implemented, reviewed, and archived).
+2. [`add-simulation-core`](openspec/changes/archive/2026-12-31-add-simulation-core/) — pure deterministic rules, clocks, RNG, content validation, inventory/sales/risk/save contracts (implemented, reviewed, and archived).
+3. [`add-world-exploration`](openspec/changes/archive/2026-12-31-add-world-exploration/) — Tiled map contract, movement/collision/camera, interaction targets, transform sync (implemented, reviewed, and archived).
+4. [`add-canvas-ui-and-saves`](openspec/changes/archive/2026-12-31-add-canvas-ui-and-saves/) — canvas UI, dialogue choices, all screens, browser saves, audio, QA (implemented, reviewed, and archived; host/manual browser QA pending per docs/qa/vertical-slice-checklist.md).
 
-Each change must pass `npx openspec validate <change-id> --strict` before implementation.
+Each change must pass `npx openspec validate <change-id> --strict` before implementation. The vertical slice's manual browser pass cannot run inside the agent container (no browser binary); automated tests, typechecking, lint, boundary checks, production build, and OpenSpec validation are run locally, and live browser checks remain a host-side QA step.

@@ -1,5 +1,10 @@
 import Phaser from 'phaser';
 import { queueWorldMap } from '../world/MapLoader';
+import {
+  BITMAP_FONT_IMAGE_URL,
+  BITMAP_FONT_KEY,
+  BITMAP_FONT_URL,
+} from '@ui/theme/typography';
 
 export class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -20,9 +25,15 @@ export class PreloadScene extends Phaser.Scene {
       bar.width = 208 * value;
     });
     this.load.once('complete', () => {
-      this.scene.start('WorldScene');
+      this.scene.start('MainMenuScene');
     });
 
+    // Relative URLs only so the build works from nested subpaths.
+    this.load.bitmapFont(
+      BITMAP_FONT_KEY,
+      BITMAP_FONT_IMAGE_URL,
+      BITMAP_FONT_URL,
+    );
     queueWorldMap(this);
   }
 }

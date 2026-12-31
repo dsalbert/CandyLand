@@ -1,0 +1,84 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { COLORS, colorToCss } from '@ui/theme/colors';
+import {
+  CONTENT_HEIGHT,
+  CONTENT_WIDTH,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  isWithinCanvas,
+} from '@ui/theme/layout';
+import {
+  BITMAP_FONT_IMAGE_URL,
+  BITMAP_FONT_KEY,
+  BITMAP_FONT_URL,
+} from '@ui/theme/typography';
+
+describe('bitmap font asset and canvas layout contract', () => {
+  it('ships the bitmap font .fnt/.png pair with 95 ASCII glyphs', () => {
+    const fntPath = resolve(process.cwd(), 'public', BITMAP_FONT_URL);
+    const pngPath = resolve(process.cwd(), 'public', BITMAP_FONT_IMAGE_URL);
+    const fnt = readFileSync(fntPath, 'utf8');
+    expect(BITMAP_FONT_KEY).toBe('candyland');
+    expect(BITMAP_FONT_URL).toBe('assets/fonts/candyland.fnt');
+    expect(BITMAP_FONT_IMAGE_URL).toBe('assets/fonts/candyland.png');
+    expect(fnt).toContain('<font>');
+    expect(fnt).toContain('face="Candyland"');
+    expect(fnt).toContain('file="candyland.png"');
+    expect(fnt).toContain('<info');
+    expect(fnt).toContain('<common');
+    expect(fnt).toContain('<chars count="95">');
+    const chars = [...fnt.matchAll(/<char id="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(chars).toHaveLength(95);
+    expect(chars[0]).toBe(32);
+    expect(chars[chars.length - 1]).toBe(126);
+    expect(fnt).not.toMatch(/https?:\/\//);
+
+    const png = readFileSync(pngPath);
+    expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    // IHDR chunk begins at byte 8; width/height are big-endian at 16/20.
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    expect(width).toBe(96);
+    expect(height).toBe(54);
+  });
+
+  it('uses 640x360 logical canvas with integer 2x/3x target scaling', () => {
+    expect(GAME_WIDTH).toBe(640);
+    expect(GAME_HEIGHT).toBe(360);
+    expect(1280 / GAME_WIDTH).toBe(2);
+    expect(1920 / GAME_WIDTH).toBe(3);
+    expect(720 / GAME_HEIGHT).toBe(2);
+    expect(1080 / GAME_HEIGHT).toBe(3);
+    expect(CONTENT_WIDTH).toBe(624);
+    expect(CONTENT_HEIGHT).toBe(344);
+  });
+
+  it('keeps every screen frame inside the 640x360 logical canvas', () => {
+    const frames: Array<[string, { x: number; y: number; width: number; height: number }]> = [
+      ['main-menu', { x: 120, y: 36, width: 400, height: 288 }],
+      ['dialogue', { x: 8, y: 192, width: 624, height: 160 }],
+      ['inventory', { x: 80, y: 28, width: 480, height: 300 }],
+      ['supplier', { x: 88, y: 30, width: 464, height: 300 }],
+      ['sale', { x: 84, y: 26, width: 472, height: 308 }],
+      ['charity', { x: 88, y: 24, width: 464, height: 312 }],
+      ['pause', { x: 180, y: 50, width: 280, height: 260 }],
+      ['save-load', { x: 8, y: 8, width: 624, height: 344 }],
+      ['police-encounter', { x: 76, y: 34, width: 488, height: 286 }],
+      ['arrest', { x: 70, y: 22, width: 500, height: 316 }],
+    ];
+    for (const [name, rect] of frames) {
+      expect(isWithinCanvas(rect), name).toBe(true);
+    }
+    expect(isWithinCanvas({ x: 0, y: 0, width: 641, height: 360 })).toBe(false);
+    expect(isWithinCanvas({ x: -1, y: 0, width: 10, height: 10 })).toBe(false);
+  });
+
+  it('defines the required theme palette tokens', () => {
+    expect(colorToCss(COLORS.focus)).toBe('#ffe066');
+    expect(COLORS.overlay).toBe(0x000000);
+    expect(COLORS.success).not.toBe(COLORS.danger);
+    expect(COLORS.heatBust).not.toBe(COLORS.heatLow);
+  });
+});

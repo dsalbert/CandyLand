@@ -7,11 +7,12 @@ CandyLand is a browser-playable, 16-bit-style city sales and risk RPG.
 - Technical architecture: [`docs/architecture.md`](docs/architecture.md)
 - Architecture critique and resolution map: [`ARCHITECTURE_CRITICE.md`](ARCHITECTURE_CRITICE.md)
 - Product notes: [`NOTES.md`](NOTES.md)
-- OpenSpec changes (implement in order):
-  1. [`openspec/changes/bootstrap-project/`](openspec/changes/bootstrap-project/) — scaffold/toolchain (implemented; archive after review)
-  2. [`openspec/changes/add-simulation-core/`](openspec/changes/add-simulation-core/)
-  3. [`openspec/changes/add-world-exploration/`](openspec/changes/add-world-exploration/)
-  4. [`openspec/changes/add-canvas-ui-and-saves/`](openspec/changes/add-canvas-ui-and-saves/)
+- Archived OpenSpec changes (implemented and reviewed in order):
+  1. [`bootstrap-project`](openspec/changes/archive/2026-12-31-bootstrap-project/) — scaffold/toolchain
+  2. [`add-simulation-core`](openspec/changes/archive/2026-12-31-add-simulation-core/) — simulation/save core
+  3. [`add-world-exploration`](openspec/changes/archive/2026-12-31-add-world-exploration/) — Tiled world/player/interactions
+  4. [`add-canvas-ui-and-saves`](openspec/changes/archive/2026-12-31-add-canvas-ui-and-saves/) — canvas UI/dialogue/screens/browser saves/audio/QA
+- The vertical slice is fully implemented. Automated verification (tests, typechecks, lint, boundary check, build, OpenSpec validation) runs in the agent container. Host/manual browser QA (including live canvas rendering, 720p/1080p visual checks, file-picker gestures, audio gesture/suspend, subpath serve, and WebGL fallback) is skipped in the agent container because no browser binary is installed and remains pending for host operators; see [`docs/qa/vertical-slice-checklist.md`](docs/qa/vertical-slice-checklist.md).
 
 ## Environment and dependency policy
 
@@ -37,6 +38,9 @@ The toolchain is Node `>=22.20.0`, TypeScript 7.1 (`typescript`), Vite 8.4, Vite
 ## Architecture invariants
 
 - `src/core/` is framework-agnostic and deterministic: no Phaser, DOM/browser APIs, `@content/*`, `@game/*`, `@ui/*`, `@platform/*`, `window`, `document`, `localStorage`, `indexedDB`, `navigator`, `crypto`, `Date`, or `Math.random`. Ports live in `src/core/ports/`. Dynamic `import()` and parent-relative `../` imports escaping core are restricted; relative `./` sibling imports remain valid. The boundary is enforced by `tsconfig.core.json` (`ES2023`, no DOM), ESLint rules, and `npm run check:boundaries` using fixtures in `tests/fixtures/boundary-violations/` plus a DOM-free negative typecheck probe.
+- `src/ui/index.ts` exports only DOM/Phaser-free modules (selectors, controllers, modal stack, toast queue, text/theme tokens) so Node tests can import `@ui`; Phaser widgets/screens import Phaser directly and are consumed by `src/game/scenes/*`.
+- Canvas UI logical size is `640×360` with a 2× world camera, bitmap font at `public/assets/fonts/candyland.{fnt,png}` (XML bitmap-font descriptor preloaded in `PreloadScene`), and a single shared `InputMap`/`InputPrecedence` owned by the scenes. Modal screens block world input through `WorldInputState`; modal focus tokens restore through `ModalStack`.
+- Saves use `LocalStorageSaveStorage` with fixed keys `candyland:save:slot-1`, `candyland:save:slot-2`, `candyland:save:slot-3`, and `candyland:save:autosave`, typed `SaveStorageError` codes (`unavailable`, `quota`, `corrupt`, `io`), per-slot corrupt isolation, and active-session export that does not touch storage. Audio unlocks only from the title gesture; no new dependencies or Docker changes were introduced by the UI/save change.
 - Path aliases are `@core/*`, `@content/*`, `@game/*`, `@ui/*`, and `@platform/*` in `tsconfig.json`, `vite.config.ts`, and `vitest.config.ts`.
 - Currency is integer whole dollars; heat and reputation are integer `0..100`; game time is action-based (`clock.day` / `clock.minutes`).
 - `schemaVersion` exists only on `SaveEnvelope`, not `GameState`; `GameState` has no `eventLog`. Saves include `contentVersion`.

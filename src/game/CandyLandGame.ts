@@ -1,76 +1,56 @@
 import Phaser from 'phaser';
-import type { Clock } from '@core/ports/Clock';
-import type { IdGenerator } from '@core/ports/IdGenerator';
-import type { ContentRegistry } from '@core/content/ContentRegistry';
-import { GameSession } from '@core/session/GameSession';
-import { createGameContentRegistry } from '@content/index';
-import { InMemorySaveStorage } from '@platform/storage/InMemorySaveStorage';
-import { GameStore } from './GameStore';
 import { GAME_CONTEXT_KEY, type GameContext } from './gameContext';
+import {
+  createGameContext,
+  DEFAULT_SEED,
+  GAME_BACKGROUND,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+} from './createGameContext';
+import type { CreateGameContextOptions } from './createGameContext';
 import { BootScene } from './scenes/BootScene';
 import { PreloadScene } from './scenes/PreloadScene';
+import { MainMenuScene } from './scenes/MainMenuScene';
 import { WorldScene } from './scenes/WorldScene';
 import { UIScene } from './scenes/UIScene';
 
-export const GAME_WIDTH = 640;
-export const GAME_HEIGHT = 360;
-export const GAME_BACKGROUND = '#120b1c';
-export const DEFAULT_SEED = 'candyland';
-
-const browserClock: Clock = {
-  nowIso: () => new Date().toISOString(),
-  nowMs: () => Date.now(),
+export {
+  createGameContext,
+  DEFAULT_SEED,
+  GAME_BACKGROUND,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  type CreateGameContextOptions,
 };
-
-function createBrowserIdGenerator(): IdGenerator {
-  let counter = 0;
-  return {
-    next(prefix: string): string {
-      counter += 1;
-      return `${prefix}-${counter}`;
-    },
-  };
-}
-
-export interface CreateGameContextOptions {
-  seed?: string;
-  content?: ContentRegistry;
-}
-
-export function createGameContext(
-  options: CreateGameContextOptions = {},
-): GameContext {
-  const content = options.content ?? createGameContentRegistry();
-  const session = new GameSession({
-    content,
-    storage: new InMemorySaveStorage(),
-    clock: browserClock,
-    idGenerator: createBrowserIdGenerator(),
-  });
-  const store = new GameStore({ session, content });
-  store.newGame(options.seed ?? DEFAULT_SEED);
-  return { content, session, store };
-}
 
 export function createCandyLandGame(
   context: GameContext,
   parent = 'game-root',
 ): Phaser.Game {
-  return new Phaser.Game({
+  const game = new Phaser.Game({
     type: Phaser.WEBGL,
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
     parent,
     backgroundColor: GAME_BACKGROUND,
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
     render: {
       antialias: false,
       pixelArt: true,
+      roundPixels: true,
     },
     callbacks: {
-      preBoot: (game) => {
-        game.registry.set(GAME_CONTEXT_KEY, context);
+      preBoot: (gameInstance) => {
+        gameInstance.registry.set(GAME_CONTEXT_KEY, context);
       },
     },
-    scene: [BootScene, PreloadScene, WorldScene, UIScene],
+    scene: [BootScene, PreloadScene, MainMenuScene, WorldScene, UIScene],
   });
+  game.events.once(Phaser.Core.Events.DESTROY, () => {
+    context.dispose();
+  });
+  return game;
 }
