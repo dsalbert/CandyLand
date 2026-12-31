@@ -1,0 +1,14 @@
+import type { CommandType } from '@core/commands/Command';
+
+export const COMMAND_TYPES: readonly CommandType[] = [
+  'SELL_CANDY',
+  'BUY_CANDY_STOCK',
+  'DONATE_CHARITY',
+  'OFFER_BRIBE',
+  'ACCEPT_ARREST',
+  'REST_OR_ADVANCE_TIME',
+  'SYNC_PLAYER_TRANSFORM',
+  'SET_PLAYER_FACING',
+];
+
+export const RETIRED_COMMAND_TYPES = ['RESOLVE_POLICE_ENCOUNTER'] as const;

@@ -1,2 +1,3 @@
-// Static game content layer scaffold. Definitions live here in later changes.
-export {};
+export * from './content-version';
+export * from './dataset';
+export * from './build-content-registry';

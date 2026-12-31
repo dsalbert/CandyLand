@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GameSession,
+  MigrationRegistry,
+  SaveError,
+  SaveManager,
+  itemId,
+  parseEnvelope,
+  serializeEnvelope,
+  type GameState,
+} from '@core/index';
+import { InMemorySaveStorage } from '@platform/index';
+import {
+  FakeClock,
+  SequenceIdGenerator,
+  createTestRegistry,
+  createTestState,
+  makeEnvelope,
+  mutateState,
+} from '../helpers/fixtures';
+
+function createManager(storage = new InMemorySaveStorage(), migrationRegistry?: MigrationRegistry) {
+  const content = createTestRegistry();
+  const clock = new FakeClock();
+  const ids = new SequenceIdGenerator();
+  const manager = new SaveManager({
+    storage,
+    clock,
+    idGenerator: ids,
+    content,
+    ...(migrationRegistry ? { migrationRegistry } : {}),
+  });
+  return { manager, storage, clock, ids, content };
+}
+
+function createSession(storage = new InMemorySaveStorage()) {
+  const content = createTestRegistry();
+  const clock = new FakeClock();
+  const ids = new SequenceIdGenerator();
+  const session = new GameSession({
+    content,
+    storage,
+    clock,
+    idGenerator: ids,
+  });
+  return { session, storage, clock, ids, content };
+}
+
+describe('save export and import', () => {
+  it('exports an occupied slot and rejects empty or corrupt exports', async () => {
+    const { manager, storage } = createManager();
+    const state = createTestState('export-slot', createTestRegistry());
+    const saved = await manager.save('slot-1', state, { playtimeMs: 999 });
+    const exported = await manager.exportSlot('slot-1');
+    expect(parseEnvelope(exported)).toEqual(saved);
+    expect(parseEnvelope(exported).format).toBe('candyland-save');
+
+    await expect(manager.exportSlot('slot-2')).rejects.toMatchObject({ code: 'empty-slot' });
+    storage.setRaw('slot-3', '{broken');
+    await expect(manager.exportSlot('slot-3')).rejects.toMatchObject({ code: 'corrupt' });
+  });
+
+  it('exports legacy stored envelopes without forcing current required metadata', async () => {
+    const content = createTestRegistry();
+    const state = createTestState('legacy-export', content);
+    const legacy = {
+      ...makeEnvelope(state),
+      schemaVersion: 0,
+    } as unknown as Record<string, unknown>;
+    delete legacy.contentVersion;
+    const raw = JSON.stringify(legacy);
+    const storage = new InMemorySaveStorage({ initialRaw: { 'slot-1': raw } });
+    const { manager } = createManager(storage);
+
+    const slots = await manager.listSlots();
+    expect(slots[0]).toMatchObject({
+      slotId: 'slot-1',
+      exists: true,
+      corrupt: false,
+      schemaVersion: 0,
+    });
+    const exported = await manager.exportSlot('slot-1');
+    expect(JSON.parse(exported)).toEqual(JSON.parse(raw));
+    expect(exported).not.toContain('contentVersion');
+    await expect(manager.load('slot-1')).rejects.toMatchObject({
+      code: 'migration-missing',
+    });
+    expect(storage.getRaw('slot-1')).toBe(raw);
+  });
+
+  it('imports into a target manual slot overriding slotId and preserving saveId', async () => {
+    const { manager, content } = createManager();
+    const state = createTestState('import-valid', content);
+    const original = await manager.save('slot-1', state, { playtimeMs: 1200 });
+    const exported = await manager.exportSlot('slot-1');
+
+    const imported = await manager.importSave(exported, 'slot-3');
+    expect(imported.slotId).toBe('slot-3');
+    expect(imported.saveId).toBe(original.saveId);
+    expect(imported.savedAt).toBe(original.savedAt);
+    expect(imported.playtimeMs).toBe(1200);
+    expect(imported.state).toEqual(state);
+
+    const stored = await manager.load('slot-3');
+    expect(stored.envelope.slotId).toBe('slot-3');
+    expect(stored.envelope.saveId).toBe(original.saveId);
+    expect(stored.state).toEqual(state);
+  });
+
+  it('rejects invalid imports without overwriting the target slot', async () => {
+    const { manager, storage, content } = createManager();
+    const originalState = createTestState('import-target', content);
+    const original = await manager.save('slot-3', originalState);
+    const rawBefore = storage.getRaw('slot-3')!;
+    const validJson = await manager.exportSlot('slot-3');
+    const validEnvelope = JSON.parse(validJson) as Record<string, unknown>;
+
+    const malformed = '{not json';
+    const missingField = JSON.parse(validJson) as Record<string, unknown>;
+    delete missingField.saveId;
+    const unsupported = {
+      ...validEnvelope,
+      schemaVersion: 999,
+    };
+    const invalidState = JSON.parse(validJson) as {
+      state: GameState;
+    };
+    invalidState.state.money = -5;
+    const unknownContent = JSON.parse(validJson) as { state: GameState };
+    unknownContent.state.inventory = { [itemId('ghost-candy')]: 1 };
+    const activeDialogueState = JSON.parse(validJson) as {
+      state: GameState & { activeDialogue?: unknown };
+    };
+    activeDialogueState.state.activeDialogue = {
+      treeId: 'mara-dialogue',
+      nodeId: 'greeting',
+    };
+
+    const invalidInputs = [
+      malformed,
+      JSON.stringify(missingField),
+      JSON.stringify(unsupported),
+      JSON.stringify(invalidState),
+      JSON.stringify(unknownContent),
+      JSON.stringify(activeDialogueState),
+    ];
+    for (const input of invalidInputs) {
+      await expect(manager.importSave(input, 'slot-3')).rejects.toBeInstanceOf(SaveError);
+      expect(storage.getRaw('slot-3')).toBe(rawBefore);
+    }
+    await expect(manager.importSave(JSON.stringify(unknownContent), 'slot-3')).rejects.toThrow(
+      /ghost-candy/,
+    );
+    await expect(manager.importSave(JSON.stringify(unsupported), 'slot-3')).rejects.toMatchObject({
+      code: 'unsupported-schema-version',
+    });
+    await expect(
+      manager.importSave(JSON.stringify(activeDialogueState), 'slot-3'),
+    ).rejects.toThrow(/activeDialogue/);
+    const stillThere = await manager.load('slot-3');
+    expect(stillThere.envelope.saveId).toBe(original.saveId);
+    expect(stillThere.state).toEqual(originalState);
+  });
+
+  it('rejects importing into autosave without modifying any slot', async () => {
+    const { manager, storage, content } = createManager();
+    const state = createTestState('import-autosave', content);
+    await manager.save('slot-1', state);
+    const rawBefore = storage.getRawSnapshot();
+    const exported = await manager.exportSlot('slot-1');
+    await expect(manager.importSave(exported, 'autosave')).rejects.toMatchObject({
+      code: 'invalid-slot',
+    });
+    expect(storage.getRawSnapshot()).toEqual(rawBefore);
+  });
+
+  it('sanitizes an imported out-of-bounds position on load with a notification', async () => {
+    const { manager, content } = createManager();
+    const badState = mutateState(createTestState('import-position', content), (draft) => {
+      draft.player.x = -10;
+      draft.player.y = 10;
+    });
+    const json = serializeEnvelope(
+      makeEnvelope(badState, { saveId: 'import-position-save' }),
+    );
+    const imported = await manager.importSave(json, 'slot-2');
+    expect(imported.slotId).toBe('slot-2');
+    expect(imported.saveId).toBe('import-position-save');
+    const loaded = await manager.load('slot-2');
+    expect(loaded.state.player).toMatchObject({ x: 80, y: 96 });
+    expect(loaded.notifications).toContainEqual(
+      expect.objectContaining({ type: 'NotificationRaised', code: 'POSITION_RESET' }),
+    );
+  });
+
+  it('migrates imported envelopes lacking newly required metadata and preserves their saveId', async () => {
+    const content = createTestRegistry();
+    const state = createTestState('import-migration', content);
+    const stateWithoutFlags = JSON.parse(JSON.stringify(state)) as GameState;
+    delete (stateWithoutFlags as unknown as Record<string, unknown>).flags;
+    const oldEnvelope = {
+      ...makeEnvelope(state, { saveId: 'legacy-save' }),
+      schemaVersion: 0,
+      state: stateWithoutFlags,
+    } as unknown as Record<string, unknown>;
+    delete oldEnvelope.contentVersion;
+    const migrations = new MigrationRegistry();
+    migrations.register(0, (envelope) => ({
+      ...envelope,
+      schemaVersion: 1,
+      contentVersion: content.version,
+      state: {
+        ...(envelope.state as Record<string, unknown>),
+        flags: { firstSaleCompleted: false, metSupplier: false },
+      },
+    }));
+    const { manager } = createManager(new InMemorySaveStorage(), migrations);
+    const imported = await manager.importSave(JSON.stringify(oldEnvelope), 'slot-2');
+    expect(imported.schemaVersion).toBe(1);
+    expect(imported.contentVersion).toBe(content.version);
+    expect(imported.saveId).toBe('legacy-save');
+    expect(imported.slotId).toBe('slot-2');
+    expect(imported.state).toEqual(state);
+    const loaded = await manager.load('slot-2');
+    expect(loaded.state).toEqual(state);
+  });
+
+  it('sanitizes out-of-bounds and solid positions on load with a notification', async () => {
+    const { manager, content, storage } = createManager();
+    const base = createTestState('position', content);
+
+    const outOfBounds = mutateState(base, (draft) => {
+      draft.player.x = -25;
+      draft.player.y = 50;
+    });
+    await manager.save('slot-1', outOfBounds);
+    const rawOut = storage.getRaw('slot-1');
+    const loadedOut = await manager.load('slot-1');
+    expect(loadedOut.state.player.x).toBe(80);
+    expect(loadedOut.state.player.y).toBe(96);
+    expect(loadedOut.envelope.state.player.x).toBe(80);
+    expect(loadedOut.envelope.state.player.y).toBe(96);
+    expect(loadedOut.notifications).toContainEqual(
+      expect.objectContaining({ type: 'NotificationRaised', code: 'POSITION_RESET' }),
+    );
+    expect(storage.getRaw('slot-1')).toBe(rawOut);
+
+    const solid = mutateState(base, (draft) => {
+      draft.player.x = 24;
+      draft.player.y = 24;
+    });
+    const savedSolid = await manager.save('slot-2', solid);
+    expect(savedSolid.state.player.x).toBe(24);
+    const loadedSolid = await manager.load('slot-2');
+    expect(loadedSolid.state.player).toMatchObject({ x: 80, y: 96 });
+    expect(loadedSolid.notifications.some((event) => event.type === 'NotificationRaised')).toBe(true);
+
+    const walkable = mutateState(base, (draft) => {
+      draft.player.x = 112;
+      draft.player.y = 96;
+    });
+    await manager.save('slot-3', walkable);
+    const loadedWalkable = await manager.load('slot-3');
+    expect(loadedWalkable.state.player).toMatchObject({ x: 112, y: 96 });
+    expect(loadedWalkable.notifications).toEqual([]);
+  });
+});
+
+describe('GameSession load and active-session export', () => {
+  it('rejects unknown content on load without modifying the active session', async () => {
+    const { session, storage, content } = createSession();
+    session.newGame('active-session');
+    const activeBefore = JSON.parse(JSON.stringify(session.getState()));
+
+    const badState = mutateState(session.getState(), (draft) => {
+      draft.inventory = { [itemId('ghost-candy')]: 2 };
+    });
+    storage.setRaw(
+      'slot-1',
+      serializeEnvelope(makeEnvelope(badState, { contentVersion: content.version })),
+    );
+    await expect(session.load('slot-1')).rejects.toBeInstanceOf(SaveError);
+    await expect(session.load('slot-1')).rejects.toThrow(/ghost-candy/);
+    expect(session.getState()).toEqual(activeBefore);
+    expect(session.getPlaytimeMs()).toBe(0);
+  });
+
+  it('rejects unknown district content on load without modifying the active session', async () => {
+    const { session, storage, content } = createSession();
+    session.newGame('active-session-district');
+    const activeBefore = JSON.parse(JSON.stringify(session.getState()));
+    const badState = mutateState(session.getState(), (draft) => {
+      draft.player.districtId = 'ghost-district' as never;
+    });
+    storage.setRaw(
+      'slot-1',
+      serializeEnvelope(makeEnvelope(badState, { contentVersion: content.version })),
+    );
+    await expect(session.load('slot-1')).rejects.toThrow(/ghost-district/);
+    expect(session.getState()).toEqual(activeBefore);
+  });
+
+  it('exports the active in-memory session without reading storage', async () => {
+    const storage = new InMemorySaveStorage({ unavailable: true });
+    const { session, content } = createSession(storage);
+    session.newGame('active-export');
+    const state = session.getState();
+    const json = session.exportActiveSession();
+    const envelope = parseEnvelope(json);
+    expect(envelope.format).toBe('candyland-save');
+    expect(envelope.slotId).toBe('slot-1');
+    expect(envelope.contentVersion).toBe(content.version);
+    expect(envelope.schemaVersion).toBe(1);
+    expect(envelope.state).toEqual(state);
+    expect(envelope.playtimeMs).toBe(0);
+  });
+
+  it('emits GameLoaded and position notifications on load', async () => {
+    const { session, storage, content } = createSession();
+    const state = mutateState(createTestState('session-load', content), (draft) => {
+      draft.player.x = -10;
+      draft.player.y = 10;
+    });
+    storage.setRaw(
+      'slot-2',
+      serializeEnvelope(makeEnvelope(state, { slotId: 'slot-2' })),
+    );
+    const loaded = await session.load('slot-2');
+    expect(loaded.state.player).toMatchObject({ x: 80, y: 96 });
+    expect(loaded.events[0]).toMatchObject({ type: 'GameLoaded', slotId: 'slot-2' });
+    expect(loaded.events.some((event) => event.type === 'NotificationRaised')).toBe(true);
+    expect(session.getState()).toEqual(loaded.state);
+  });
+});
+
+

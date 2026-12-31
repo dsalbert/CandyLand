@@ -9,7 +9,7 @@ The implementation is split into four sequential OpenSpec changes:
 3. `add-world-exploration` — Tiled district, movement, collision, camera, and interactions
 4. `add-canvas-ui-and-saves` — canvas UI, dialogue choices, browser saves, audio, and QA
 
-The bootstrap scaffold is in place; gameplay changes build on it in order.
+The bootstrap toolchain and deterministic simulation core are in place; world and UI changes build on them in order.
 
 ## Requirements
 

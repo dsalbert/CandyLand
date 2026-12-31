@@ -37,7 +37,7 @@ Decisions and deferrals for the vertical slice:
 
 ## Inventory and key items
 
-Inventory stores stackable candy and consumable item quantities. Unlockable assets such as a car, apartment lease, hacker retainer, or channel access are represented as channel unlocks/leases rather than tradeable candy stacks. `ItemDefinition.kind` reserves `'candy' | 'key' | 'consumable'` for future content, while the slice focuses on candy.
+Inventory stores stackable candy and consumable item quantities. Unlockable assets such as a car, apartment lease, hacker retainer, or channel access are represented as channel unlocks/leases rather than tradeable candy stacks. For the MVP, `ItemDefinition.kind` is `'candy' | 'consumable'`; `'key'` is reserved for future non-channel story items (not car, apartment, or hacker unlocks) and is not part of MVP item definitions or inventory stacks.
 
 ## Technology
 

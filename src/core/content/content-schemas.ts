@@ -1,0 +1,251 @@
+import type {
+  ChannelId,
+  DialogueNodeId,
+  DialogueTreeId,
+  DistrictId,
+  InteractionId,
+  ItemId,
+  NpcId,
+  SkillId,
+} from '@core/types/ids';
+
+/** `'key'` is reserved for future non-channel story items; it is not part of the MVP `ItemKind`. */
+export type ItemKind = 'candy' | 'consumable';
+
+export interface ItemDefinition {
+  id: ItemId;
+  kind: ItemKind;
+  name: string;
+  description: string;
+}
+
+export interface CandyDefinition extends ItemDefinition {
+  kind: 'candy';
+  basePrice: number;
+  baseRisk: number;
+  tags: string[];
+}
+
+export interface ConsumableDefinition extends ItemDefinition {
+  kind: 'consumable';
+}
+
+export interface SkillDefinition {
+  id: SkillId;
+  name: string;
+  maxRank: number;
+  saleSuccessBonusPerRank: number;
+}
+
+export type DialogueAction =
+  | { type: 'OPEN_STREET_SALE'; channelId: ChannelId; npcId: NpcId }
+  | { type: 'OPEN_SUPPLIER'; supplierId: InteractionId }
+  | { type: 'CLOSE' };
+
+export interface DialogueChoice {
+  id: string;
+  label: string;
+  nextNodeId?: DialogueNodeId;
+  action?: DialogueAction;
+}
+
+export interface DialogueNodeDefinition {
+  id: DialogueNodeId;
+  speaker: NpcId | 'player';
+  text: string;
+  nextNodeId?: DialogueNodeId;
+  choices?: DialogueChoice[];
+  /** Runs after advancing past a terminal/action node; skipped on cancel. */
+  action?: DialogueAction;
+}
+
+export interface DialogueTreeDefinition {
+  id: DialogueTreeId;
+  startNodeId: DialogueNodeId;
+  nodes: Record<DialogueNodeId, DialogueNodeDefinition>;
+}
+
+export interface DistrictDefinition {
+  id: DistrictId;
+  name: string;
+  tilemapKey: string;
+  spawnPoint: { x: number; y: number };
+  bounds: { widthPx: number; heightPx: number };
+  interactionRadiusPx: number;
+  priceMultiplier: number;
+  riskMultiplier: number;
+  demandBonus: number;
+  npcIds: NpcId[];
+  /** Charity or supplier IDs; `InteractionId` is unique across both collections combined. */
+  interactionIds: InteractionId[];
+}
+
+export interface NpcDefinition {
+  id: NpcId;
+  name: string;
+  spriteKey: string;
+  dialogueTreeId: DialogueTreeId;
+  preferences: {
+    candyTags?: string[];
+    priceMultiplier: number;
+    trustBonus: number;
+  };
+}
+
+export type UnlockRequirement =
+  | { type: 'money'; amount: number }
+  | { type: 'item'; itemId: ItemId; quantity: number }
+  | { type: 'skill'; skillId: SkillId; rank: number };
+
+export interface SalesChannelDefinition {
+  id: ChannelId;
+  name: string;
+  /** Reserved channel shape from NOTES.md. MVP implements only 'active'. */
+  mode: 'active' | 'passive';
+  unlockedByDefault: boolean;
+  unlockRequirements?: UnlockRequirement[];
+  priceMultiplier: number;
+  riskMultiplier: number;
+  successBonus: number;
+  /** Reserved for future home/internet channels; not used in MVP. */
+  upkeepCostPerDay?: number;
+  capacityBonus?: number;
+}
+
+export interface CharityDefinition {
+  /** Unique across charities and suppliers combined (shared InteractionId namespace). */
+  id: InteractionId;
+  name: string;
+}
+
+export interface SupplierDefinition {
+  /** Unique across charities and suppliers combined (shared InteractionId namespace). */
+  id: InteractionId;
+  name: string;
+  candyId: ItemId;
+  unitCost: number;
+  maxStock: number;
+}
+
+export interface BalanceConfig {
+  baseSaleSuccess: number;
+  heatPenaltyPerHeatPoint: number;
+  quantityPenaltyPerUnit: number;
+  minSuccessChance: number;
+  maxSuccessChance: number;
+  tagAffinityBonus: number;
+  baseTransactionRisk: number;
+  rejectedSaleRiskMultiplier: number;
+  saleTimeCostMinutes: number;
+  restockTimeCostMinutes: number;
+  charityTimeCostMinutes: number;
+  bribeTimeCostMinutes: number;
+  restTimeCostMinutes: number;
+  heatThreshold: number;
+  maxReputation: number;
+  maxInventoryPerItem: number;
+  bribe: {
+    cost: number;
+    successChance: number;
+    heatReduction: number;
+  };
+  charity: {
+    moneyPerHeatPoint: number;
+    moneyPerReputationPoint: number;
+    minDonation: number;
+  };
+  initial: {
+    money: number;
+    heat: number;
+    reputation: number;
+    day: number;
+    minutes: number;
+    candyId: ItemId;
+    candyQuantity: number;
+  };
+}
+
+export interface MapObjectProperty {
+  name: string;
+  type?: string;
+  value: unknown;
+}
+
+export interface MapObjectContract {
+  id?: number;
+  name?: string;
+  type?: string;
+  class?: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  properties?: MapObjectProperty[];
+}
+
+export interface MapLayerContract {
+  id?: number;
+  name: string;
+  type: string;
+  width?: number;
+  height?: number;
+  data?: number[];
+  objects?: MapObjectContract[];
+  visible?: boolean;
+}
+
+export interface MapTilesetContract {
+  firstgid?: number;
+  name?: string;
+  source?: string;
+  tilewidth?: number;
+  tileheight?: number;
+  margin?: number;
+  spacing?: number;
+  tilecount?: number;
+  columns?: number;
+  image?: string;
+  imagewidth?: number;
+  imageheight?: number;
+}
+
+/** Pure Tiled `.tmj` shape (subset) validated by core content validation. */
+export interface TiledMapContract {
+  type?: string;
+  orientation?: string;
+  infinite?: boolean;
+  renderorder?: string;
+  width?: number;
+  height?: number;
+  tilewidth?: number;
+  tileheight?: number;
+  layers?: MapLayerContract[];
+  tilesets?: MapTilesetContract[];
+}
+
+export interface ContentDataset {
+  contentVersion: string;
+  balance: BalanceConfig;
+  items: ItemDefinition[];
+  skills: SkillDefinition[];
+  districts: DistrictDefinition[];
+  npcs: NpcDefinition[];
+  dialogueTrees: DialogueTreeDefinition[];
+  channels: SalesChannelDefinition[];
+  charities: CharityDefinition[];
+  suppliers: SupplierDefinition[];
+  /** Map contracts keyed by `DistrictDefinition.tilemapKey`. */
+  maps: Record<string, TiledMapContract>;
+}
+
+export const REQUIRED_MAP_LAYER_NAMES = ['ground', 'collision', 'objects'] as const;
+export const MAP_TILE_SIZE = 16;
+export const REQUIRED_TILESET_CONTRACT = {
+  name: 'tileset-16',
+  tilewidth: 16,
+  tileheight: 16,
+  margin: 0,
+  spacing: 0,
+  tilecount: 64,
+  columns: 8,
+} as const;
