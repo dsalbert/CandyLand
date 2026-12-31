@@ -29,6 +29,12 @@ pnpm-debug.log*
 !.env.example
 *.local
 
+# SSH keys and credentials
+.ssh/
+*.pem
+id_rsa
+id_ed25519
+
 # Editor and OS files
 .DS_Store
 Thumbs.db
