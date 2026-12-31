@@ -20,6 +20,9 @@ services:
       NPM_CONFIG_AUDIT: "false"
       NPM_CONFIG_FUND: "false"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      # Playwright browser binaries (Chromium + optional Firefox) live on the
+      # executable cache tmpfs; install with `npx playwright install chromium`.
+      PLAYWRIGHT_BROWSERS_PATH: /home/node/.cache/ms-playwright
 
     # Vite dev server (5173) and production preview server (4173).
     # Inside the container Vite/preview must bind 0.0.0.0 (see package.json
@@ -42,8 +45,9 @@ services:
       - /tmp:rw,nosuid,size=256m
       - /tmp/bun-tmp:rw,exec,nosuid,size=256m,uid=1000,gid=1000
       # Keep cache executable: browsers/tools may execute downloaded binaries
-      # (for example Playwright browsers) from cache paths.
-      - /home/node/.cache:rw,exec,nosuid,size=256m,uid=1000,gid=1000
+      # (for example Playwright browsers) from cache paths. 2g holds npm cache
+      # plus Chromium (~730 MB unpacked) and optional Firefox binaries.
+      - /home/node/.cache:rw,exec,nosuid,size=2g,uid=1000,gid=1000
     volumes:
       - type: bind
         source: ${OPENCODE_WORKSPACE_DIR:-.}

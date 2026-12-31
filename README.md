@@ -25,6 +25,7 @@ All five changes are implemented: the deterministic simulation core, the Tiled w
 - [Architecture critique and resolution map](ARCHITECTURE_CRITICE.md)
 - [Product notes](NOTES.md)
 - [Manual QA checklist](docs/qa/vertical-slice-checklist.md)
+- [Browser automation guide](docs/qa/browser-automation.md)
 - [Archived OpenSpec changes](openspec/changes/archive/)
 - [OpenSpec project configuration](openspec/config.yaml)
 
@@ -87,10 +88,14 @@ All project commands are defined in `package.json`:
 | `npm run preview` | Serve the production build on `0.0.0.0` |
 | `npm run test` | Run the Vitest suite once |
 | `npm run test:watch` | Run Vitest in watch mode |
+| `npm run test:e2e` | Build `dist/` and run the Playwright Chromium browser suite under `/candyland/` |
+| `npm run test:e2e:list` | List Playwright browser tests without launching a browser |
 | `npm run typecheck` | Typecheck all app, test, and config files |
 | `npm run typecheck:core` | Typecheck `src/core` without DOM library types |
 | `npm run lint` | Run ESLint over the project |
 | `npm run check:boundaries` | Verify core boundary rules and fixture failures |
+
+Playwright browser tests require a Chromium browser binary (`npx playwright install chromium`); see [docs/qa/browser-automation.md](docs/qa/browser-automation.md) for setup, optional Firefox, and nested-subpath serving details.
 
 Core boundary enforcement has three layers:
 
