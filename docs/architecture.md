@@ -1,0 +1,1495 @@
+# CandyLand Web Architecture Specification
+
+- **Status:** Revised for architecture critique `ARCHITECTURE_CRITICE.md` (Rounds 1–2 complete); implementation split into four OpenSpec changes
+- **Date:** 2026-12-31
+- **Product:** CandyLand — a single-player, SNES-style 2D city RPG / sales-and-risk simulation
+- **Primary platform:** Modern desktop browsers
+- **Spec-time tool baseline:** Node `>=22.20.0`, npm, TypeScript `7.1.x`, Vite `8.4`, Vitest `5.1`, Phaser `4.3` (WebGL), `typescript-eslint >= 8.78.0`
+
+The version numbers above are the latest releases observed while writing this spec. The first implementation change (`bootstrap-project`) must resolve a mutually compatible set and commit the lockfile. `package.json` declares `"engines": { "node": ">=22.20.0" }` and a `.nvmrc` pins the Node floor.
+
+---
+
+## 1. Problem and intended outcome
+
+CandyLand needs a browser-playable foundation for a game that combines:
+
+- Tile-based city exploration across two districts
+- NPC interaction and dialogue with choices that can open sales or restock flows
+- Inventory, stats, skills, map, and other menu-driven systems
+- Multiple candy-selling channels
+- Money, inventory, progression, and unlock systems
+- A risk/heat counter, police encounters, bribes, charity, and reputation
+- Long-term save data for an open-ended game with no planned ending
+
+The first implementation is a **small vertical slice**, not the complete game. It must prove that the chosen architecture supports the tile-based world, canvas menus, simulation rules, browser saves, and future content growth.
+
+The intended outcome is a runnable browser game in which the player can walk around one district, talk to an NPC through a choice-driven dialogue, sell candy, buy replacement stock from a supplier, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, and save/load progress.
+
+---
+
+## 2. Confirmed decisions and assumptions
+
+### Confirmed decisions
+
+1. **Language:** TypeScript.
+2. **Build tool:** Vite with `base: './'` for static subpath hosting (itch.io, GitHub Pages, etc.).
+3. **Game renderer/framework:** Phaser 4.3 using the WebGL renderer, with an explicit user-facing DOM fallback message when WebGL is unavailable.
+4. **UI approach for the first version:** In-canvas Phaser UI, not React or Svelte.
+5. **Simulation architecture:** A framework-agnostic, serializable TypeScript simulation core with ports in `src/core/ports/`.
+6. **WASM/Rust:** Not used initially. A Rust/WASM core may be added later only if profiling proves the TypeScript simulation is a bottleneck.
+7. **Map authoring:** Tiled JSON maps (`.tmj`) with embedded tilesets are the default because Phaser has mature Tiled support.
+8. **Backend:** None for the MVP. The “internet sales” channel is simulated game logic, not real networking.
+9. **Hosting:** Static browser build suitable for itch.io, GitHub Pages, Cloudflare Pages, Netlify, or a normal web server; assets use relative URLs.
+10. **Package management:** npm for the initial project because pnpm is not installed in the current environment.
+11. **Game clock:** Action-based simulation time (day + minute), not real-time ticking, so the vertical slice stays deterministic.
+12. **Currency and bounded values:** Money is an integer number of whole dollars; heat is `0..100`; reputation is an integer `0..100`.
+13. **Resolution:** Logical canvas `640×360` with a `2×` world camera (equivalent to a `320×180` pixel-art world view), integer-friendly at `1280×720` (`2×`) and `1920×1080` (`3×`).
+14. **Typography:** Bitmap font (`.fnt` + `.png`) loaded before UI text creation; no web-font loading race.
+15. **Save slots:** Three manual slots (`slot-1`, `slot-2`, `slot-3`) plus one dedicated `autosave` slot.
+16. **Encounter saving:** Manual saves are blocked in both `policeEncounter` and `arrested`; autosave runs only after any valid domain command increments `clock.day` while `playing`.
+17. **Failed bribe cost:** A failed bribe does not deduct money; the player enters `arrested`.
+18. **Restock loop:** The vertical slice includes a supplier interaction point and `BUY_CANDY_STOCK`.
+19. **Arrest in the vertical slice:** Arrest is terminal for the current run; a future version may replace it with jail/bail/confiscation.
+20. **Audio:** Minimal audio is in scope: gesture-gated Web Audio unlock, synthesized feedback tones, and a mute toggle.
+
+### Working assumptions
+
+- The first slice targets keyboard + mouse on desktop browsers.
+- The game uses smooth eight-direction movement with four-direction facing for interaction. Diagonal velocity is normalized, and facing prioritizes the horizontal axis on ties.
+- The first slice contains one district, one NPC, one candy type, one supplier, one street-selling interaction, one charity interaction, and basic police logic.
+- Global heat is used first. District-specific heat can be added after the core model is proven.
+- Save data is JSON-serializable and versioned from the first save format.
+- `localStorage` is sufficient for the first browser save adapter because MVP save data is small. An IndexedDB adapter can be added behind the same storage port later.
+- Passive heat decay, proactive bribery outside an encounter, jail/bail setbacks, and passive internet/home/car channels are explicitly deferred.
+
+---
+
+## 3. Scope
+
+### In scope for the first vertical slice
+
+- Vite + TypeScript + Phaser project structure with `base: './'`, npm scripts, and pinned toolchain
+- Pure simulation core with typed state, commands, events, ports, and tests
+- Deterministic seeded RNG (`mulberry32` + deterministic string hashing) with isolated draws
+- Action-based game clock with day rollover
+- Typed/content-validated definitions for districts, NPCs, candy/items, suppliers, channels, charity, skills, dialogue trees with choices/actions, and balance configuration
+- One Tiled district map with collision, spawn point, NPC, charity, and supplier markers
+- Player movement, normalized diagonal speed, facing rules, collision, camera, and interaction prompts
+- Dialogue panel with choice nodes and action hooks; a `Sell candy` choice transitions directly to the sale screen
+- HUD with money, heat value + text label, day/time, district name, and interaction prompt
+- Inventory panel
+- Street-sale flow with quantity selection, integer price/success/risk preview, and all-or-nothing outcomes
+- Supplier restock flow (`BUY_CANDY_STOCK`) with money/stock validation
+- Heat changes from sales and all other risk sources
+- Police encounter when heat reaches the threshold
+- Bribe action (`OFFER_BRIBE`) and explicit surrender action (`ACCEPT_ARREST`)
+- Charity donation with an amount-scaled, integer-safe formula and bounded reputation
+- Pause menu with save, load, mute, and return-to-title
+- Three manual save slots plus one autosave slot through a storage port
+- JSON save export/import with explicit target slot handling
+- Deterministic QA seed mechanism (`?seed=<value>` and a dev-only control)
+- Minimal gesture-unlocked audio manager
+- Startup content validation with a readable error screen
+- Unit, content-validation, boundary, and integration tests
+- Production build with WebGL requirement, manual browser verification, and a QA checklist
+
+### Out of scope for the first slice
+
+- The second district and full city content
+- Internet, home, and car sales channels beyond reserved data fields and placeholder types
+- Full skill tree, stats progression, and city map screens
+- NPC schedules, pathfinding, and large crowds
+- Police patrol simulation and investigations
+- Passive heat decay and proactive bribery outside encounters
+- Jail, bail, or confiscation consequences after arrest
+- Quests, branching story content beyond the sale dialogue, and endings
+- Mobile touch controls and responsive phone layout
+- React/Svelte/DOM menus (apart from minimal DOM fallbacks for WebGL/content errors and the hidden file input required for import)
+- Rust/WASM simulation modules
+- User accounts, cloud saves, leaderboards, analytics, and multiplayer
+- Full screen-reader support for canvas-rendered UI
+
+The architecture must not prevent these features, but they should not delay the vertical slice.
+
+---
+
+## 4. Architecture overview
+
+The game is divided into four main layers:
+
+```text
+┌──────────────────────────────────────────────┐
+│ Phaser presentation layer                    │
+│ scenes, sprites, tilemaps, camera, audio     │
+│ canvas UI widgets, HUD, menus, dialogue      │
+└───────────────┬──────────────────────────────┘
+                │ commands / view-model subscriptions
+┌───────────────▼──────────────────────────────┐
+│ Game facade and bridge                       │
+│ GameStore, GameSession, command dispatch,    │
+│ selectors, Phaser event forwarding           │
+└───────────────┬──────────────────────────────┘
+                │ pure state transitions
+┌───────────────▼──────────────────────────────┐
+│ Framework-agnostic simulation core           │
+│ state, commands, events, systems, content,   │
+│ RNG, clock, save manager, validation         │
+│ ports/ (SaveStorage, Clock, IdGenerator)     │
+└───────────────┬──────────────────────────────┘
+                │ ports
+┌───────────────▼──────────────────────────────┐
+│ Platform adapters                            │
+│ localStorage/in-memory save storage,         │
+│ browser clock/IDs, file read/download        │
+└──────────────────────────────────────────────┘
+```
+
+### Core rule
+
+The simulation core (`src/core/**`) must not import:
+
+- `phaser`
+- `window`, `document`, `localStorage`, `indexedDB`, `navigator`, `crypto`, or other browser APIs
+- `Date`, `Math.random`, or other non-deterministic runtime sources
+- `@content/*` (core receives content through `ContentRegistry`)
+- `@game/*`, `@ui/*`, or `@platform/*`
+- Canvas or audio APIs
+
+Port interfaces used by core live in `src/core/ports/`; implementations live in `src/platform/` and are injected by the composition root (`src/main.ts`). Browser and Phaser concerns stay in `game/`, `ui/`, and `platform/`.
+
+Boundary enforcement is compile-time and lint-time:
+
+- `tsconfig.core.json` compiles `src/core/**/*` with `"lib": ["ES2023"]` and no `"DOM"` library.
+- ESLint applies `no-restricted-imports` (`phaser`, `@content/*`, `@game/*`, `@ui/*`, `@platform/*`) and `no-restricted-globals` (`window`, `document`, `localStorage`, `indexedDB`, `navigator`, `crypto`, `Date`) plus `no-restricted-properties` (`Math.random`) to `src/core/**/*`.
+- `npm run check:boundaries` runs the core TS compile, lint rules, and fixture self-tests proving an import/global violation fails.
+
+### Data flow
+
+```text
+Keyboard/mouse or canvas menu
+              ↓
+Phaser scene / UI component
+              ↓
+GameStore.dispatch(command)  or  GameSession operation
+              ↓
+Core transition(state, command, { content })
+              ↓
+New state + domain events
+              ↓
+Store updates subscribers (selector equality)
+              ↓
+Selectors produce view models
+              ↓
+Phaser world and canvas UI re-render
+```
+
+Pure domain commands are the only way to change persistent game rules during play. Phaser owns transient frame data such as sprite position before sync, tween progress, and animation state, but persistent progression data belongs in core state. Session operations (`newGame`, `save`, `load`, `deleteSave`, `importSave`, `exportSave`) are coordinated by `GameSession`/`GameStore` with `SaveManager`, because they touch storage and must not run inside a pure transition.
+
+---
+
+## 5. Proposed project structure
+
+A single Vite package with strong internal boundaries is preferred over an early multi-package monorepo. The core can be extracted into a workspace package later if a second client or Rust/WASM integration requires it.
+
+```text
+candyland/
+  docs/
+    architecture.md
+    qa/
+      vertical-slice-checklist.md
+  openspec/
+    config.yaml
+    specs/
+    changes/
+  public/
+    assets/
+      maps/
+        downtown.tmj
+      tilesets/
+      sprites/
+      audio/
+      fonts/
+  src/
+    main.ts
+    config/
+      game-config.ts
+      balance-config.ts
+    core/
+      ports/
+        SaveStorage.ts
+        Clock.ts
+        IdGenerator.ts
+      types/
+        ids.ts
+        common.ts
+      state/
+        GameState.ts
+        SaveEnvelope.ts
+        initial-state.ts
+        migrations/
+      commands/
+        Command.ts
+        command-catalog.ts
+      events/
+        GameEvent.ts
+        event-catalog.ts
+      engine/
+        transition.ts
+        GameEngine.ts
+        CommandResult.ts
+        validate-loaded-state.ts
+      systems/
+        inventory-system.ts
+        economy-system.ts
+        sales-system.ts
+        restock-system.ts
+        risk-system.ts
+        police-system.ts
+        charity-system.ts
+        reputation-system.ts
+        progression-system.ts
+        time-system.ts
+        npc-system.ts
+        channel-system.ts
+      content/
+        ContentRegistry.ts
+        content-schemas.ts
+        validate-content.ts
+        content-errors.ts
+      rng/
+        Rng.ts
+        seeded-rng.ts
+      save/
+        SaveManager.ts
+        SaveSlotMetadata.ts
+        migrations/
+          migration-registry.ts
+        serialization.ts
+    content/
+      content-version.ts
+      districts/
+        downtown.ts
+      npcs/
+      candies/
+      channels/
+      interactions/
+      dialogue/
+      skills/
+      build-content-registry.ts
+    game/
+      CandyLandGame.ts
+      GameStore.ts
+      GameSession.ts
+      PhaserEventBridge.ts
+      scenes/
+        BootScene.ts
+        PreloadScene.ts
+        MainMenuScene.ts
+        WorldScene.ts
+        UIScene.ts
+      world/
+        MapLoader.ts
+        tileset-contract.ts
+        placeholder-textures.ts
+        PlayerController.ts
+        NpcController.ts
+        InteractionController.ts
+        CollisionLayers.ts
+      input/
+        InputMap.ts
+        InputPrecedence.ts
+      audio/
+        AudioManager.ts
+    ui/
+      theme/
+        colors.ts
+        typography.ts
+        layout.ts
+      widgets/
+        Panel.ts
+        Button.ts
+        Label.ts
+        ProgressBar.ts
+        QuantitySelector.ts
+        Modal.ts
+        ListView.ts
+        Toast.ts
+      screens/
+        MainMenuScreen.ts
+        HudScreen.ts
+        DialogueScreen.ts
+        SaleScreen.ts
+        SupplierScreen.ts
+        InventoryScreen.ts
+        PauseMenuScreen.ts
+        SaveLoadScreen.ts
+        PoliceEncounterScreen.ts
+        CharityScreen.ts
+        ArrestScreen.ts
+      selectors/
+        inventory-selectors.ts
+        risk-selectors.ts
+        dialogue-selectors.ts
+        sale-selectors.ts
+        clock-selectors.ts
+        save-selectors.ts
+    platform/
+      storage/
+        LocalStorageSaveStorage.ts
+        InMemorySaveStorage.ts
+      browser/
+        download-file.ts
+        read-file.ts
+        visibility.ts
+        webgl.ts
+        browser-clock.ts
+        id-generator.ts
+  tests/
+    core/
+    content/
+    integration/
+    selectors/
+    fixtures/
+      boundary-violations/
+    helpers/
+  index.html
+  vite.config.ts
+  vitest.config.ts
+  tsconfig.json
+  tsconfig.core.json
+  eslint.config.js
+  .nvmrc
+```
+
+Path aliases should make boundaries explicit:
+
+- `@core/*`
+- `@content/*`
+- `@game/*`
+- `@ui/*`
+- `@platform/*`
+
+---
+
+## 6. State and content model
+
+### 6.1 Save envelope
+
+Every save uses an envelope so the game can detect format versions and migrate old data. `schemaVersion` lives **only** on the envelope (never on `GameState`).
+
+```ts
+type SaveSlotId = 'slot-1' | 'slot-2' | 'slot-3' | 'autosave';
+
+interface SaveEnvelope {
+  format: 'candyland-save';
+  schemaVersion: number;
+  contentVersion: string;
+  saveId: string;
+  slotId: SaveSlotId;
+  savedAt: string; // ISO-8601 UTC timestamp from the injected Clock port
+  playtimeMs: number;
+  state: GameState;
+}
+```
+
+- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state.
+- `saveId` identifies the save content. It is preserved when importing into another slot.
+- On import, the **target slot always wins**: `envelope.slotId` is rewritten to the selected target manual slot before the envelope is written. The exported file's original `slotId` is informational.
+- `playtimeMs` is accumulated by `GameSession` while a session is active and the tab is visible (not while paused on the title, arrested, or hidden). It is carried across loads through the envelope and is not part of `GameState`.
+- `savedAt` comes from `Clock.nowIso()` and is metadata; it is not used in deterministic simulation.
+
+### 6.2 Core game state
+
+```ts
+type GameStatus = 'playing' | 'policeEncounter' | 'arrested';
+type Facing = 'up' | 'down' | 'left' | 'right';
+
+/** Serializable PRNG state for mulberry32 (unsigned 32-bit integer). */
+interface RngState {
+  s: number;
+}
+
+interface GameClock {
+  day: number;     // >= 1
+  minutes: number; // 0..1439, 24-hour clock
+}
+
+interface PlayerStats {
+  charisma: number;  // 0..100
+  streetwise: number; // 0..100
+  haggling: number;  // 0..100
+}
+
+interface PlayerState {
+  districtId: DistrictId;
+  /** World pixels in map coordinates; anchor is bottom-center (feet). */
+  x: number;
+  y: number;
+  facing: Facing;
+  level: number;
+  xp: number;
+  skillPoints: number;
+  stats: PlayerStats;
+  skills: Partial<Record<SkillId, number>>;
+}
+
+interface DistrictRuntimeState {
+  visited: boolean;
+}
+
+interface NpcRuntimeState {
+  relationship: number; // 0..100
+  interactions: number;
+}
+
+interface ChannelRuntimeState {
+  unlocked: boolean;
+  salesCompleted: number;
+}
+
+interface PoliceState {
+  encounterId?: string; // present iff status === 'policeEncounter'
+  nextEncounterSeq: number;
+}
+
+interface GameFlags {
+  firstSaleCompleted: boolean;
+  metSupplier: boolean;
+}
+
+interface GameStats {
+  salesCompleted: number;
+  salesRejected: number;
+  totalEarned: number;
+  totalDonated: number;
+  bribesAttempted: number;
+}
+
+interface GameState {
+  gameId: string;
+  seed: string;
+  rng: RngState;
+  status: GameStatus;
+
+  clock: GameClock;
+
+  player: PlayerState;
+  money: number;       // integer whole dollars, >= 0
+  heat: number;        // integer 0..100
+  reputation: number;  // integer 0..100
+
+  inventory: Partial<Record<ItemId, number>>; // item -> nonnegative integer; zero entries removed
+
+  districts: Record<DistrictId, DistrictRuntimeState>;
+  npcs: Record<NpcId, NpcRuntimeState>;
+  channels: Record<ChannelId, ChannelRuntimeState>;
+
+  police: PoliceState;
+  flags: GameFlags;
+  stats: GameStats;
+}
+```
+
+Important modeling rules:
+
+- **No `eventLog` in `GameState`.** Events are returned from transitions for UI, audio, and tests; they are not persisted. No simulation state depends on historical event text. Durable counters live in typed `stats`.
+- **No `schemaVersion` in `GameState`.** Versioning is owned solely by `SaveEnvelope`.
+- **No untyped bags.** `flags` and `stats` are typed interfaces; new fields are added via explicit schema migrations.
+- **No `activeDialogue` in `GameState`.** Dialogue traversal and the active dialogue node are UI-local state. Dialogue choices may open screens or dispatch domain commands; active conversations are cancelled when leaving to title/save flows, and saving is only reachable from the pause menu (which cannot open over a blocking dialogue modal). Mid-dialogue save state therefore does not exist.
+- **Player position:** `player.x`/`player.y` are world pixels in map space with a bottom-center (feet) anchor. On load, coordinates outside the district bounds or overlapping a solid tile are replaced with `district.spawnPoint` and a `NotificationRaised` event warns the player.
+- **Initial clock:** day `1`, minutes `480` (`08:00`). Clock selectors format 24-hour `HH:MM` (for example `Day 1 08:00`).
+- **Runtime maps:** `districts`, `npcs`, and `channels` contain entries for every definition in the active content registry, initialized at new game. Each `npcs` entry starts at `relationship: 0`, `interactions: 0`; each `channels` entry starts at `unlocked = definition.unlockedByDefault`, `salesCompleted: 0`. `flags.firstSaleCompleted` and `flags.metSupplier` start `false`; all `stats` counters start at `0`.
+- **PRNG implementation:** FNV-1a seed hashing and `mulberry32` MUST use `Math.imul(...)` and `>>> 0` for 32-bit multiplication and wrap-around. Plain JavaScript multiplication overflows 32-bit products above 53 bits and would not match the verified QA seed rolls (`candyland` → `0.155682`, `lucky` → `0.966211`).
+- **Invariants:** `status === 'policeEncounter'` iff `police.encounterId` is defined; `inventory` has no zero/negative entries and holds only `'candy'` and `'consumable'` item stacks; all numeric bounded fields are clamped and integer where specified.
+
+### 6.3 Static content definitions
+
+Static content is immutable and referenced by ID:
+
+```ts
+/** `'key'` is reserved for future non-channel story items; it is not part of the MVP `ItemKind`. */
+type ItemKind = 'candy' | 'consumable';
+
+interface ItemDefinition {
+  id: ItemId;
+  kind: ItemKind;
+  name: string;
+  description: string;
+}
+
+interface CandyDefinition extends ItemDefinition {
+  kind: 'candy';
+  basePrice: number; // positive integer whole dollars
+  baseRisk: number;  // nonnegative integer heat
+  tags: string[];
+}
+
+interface SkillDefinition {
+  id: SkillId;
+  name: string;
+  maxRank: number;
+  saleSuccessBonusPerRank: number; // additive success-chance bonus per rank
+}
+
+type DialogueNodeId = Brand<string, 'DialogueNodeId'>;
+
+type DialogueAction =
+  | { type: 'OPEN_STREET_SALE'; channelId: ChannelId; npcId: NpcId }
+  | { type: 'OPEN_SUPPLIER'; supplierId: InteractionId }
+  | { type: 'CLOSE' };
+
+interface DialogueChoice {
+  id: string;
+  label: string;
+  nextNodeId?: DialogueNodeId;
+  action?: DialogueAction;
+}
+
+interface DialogueNodeDefinition {
+  id: DialogueNodeId;
+  speaker: NpcId | 'player';
+  text: string;
+  nextNodeId?: DialogueNodeId;
+  choices?: DialogueChoice[];
+  /** Runs after advancing past a terminal/action node; skipped on cancel. */
+  action?: DialogueAction;
+}
+
+interface DialogueTreeDefinition {
+  id: DialogueTreeId;
+  startNodeId: DialogueNodeId;
+  nodes: Record<DialogueNodeId, DialogueNodeDefinition>;
+}
+
+interface DistrictDefinition {
+  id: DistrictId;
+  name: string;
+  tilemapKey: string;
+  spawnPoint: { x: number; y: number }; // world pixels, feet anchor
+  bounds: { widthPx: number; heightPx: number };
+  interactionRadiusPx: number;
+  priceMultiplier: number;
+  riskMultiplier: number;
+  demandBonus: number;
+  npcIds: NpcId[];
+  /** Charity or supplier IDs; `InteractionId` is unique across both collections combined. */
+  interactionIds: InteractionId[];
+}
+
+interface NpcDefinition {
+  id: NpcId;
+  name: string;
+  spriteKey: string;
+  dialogueTreeId: DialogueTreeId;
+  preferences: {
+    candyTags?: string[];
+    priceMultiplier: number;
+    trustBonus: number;
+  };
+}
+
+type UnlockRequirement =
+  | { type: 'money'; amount: number }
+  | { type: 'item'; itemId: ItemId; quantity: number }
+  | { type: 'skill'; skillId: SkillId; rank: number };
+
+interface SalesChannelDefinition {
+  id: ChannelId;
+  name: string;
+  /** Reserved channel shape from NOTES.md. MVP implements only 'active'. */
+  mode: 'active' | 'passive';
+  unlockedByDefault: boolean;
+  unlockRequirements?: UnlockRequirement[];
+  priceMultiplier: number;
+  riskMultiplier: number;
+  successBonus: number;
+  /** Reserved for future home/internet channels; not used in MVP. */
+  upkeepCostPerDay?: number;
+  capacityBonus?: number;
+}
+
+interface CharityDefinition {
+  /** Unique across charities and suppliers combined (shared `InteractionId` namespace). */
+  id: InteractionId;
+  name: string;
+}
+
+interface SupplierDefinition {
+  /** Unique across charities and suppliers combined (shared `InteractionId` namespace). */
+  id: InteractionId;
+  name: string;
+  candyId: ItemId;
+  unitCost: number; // positive integer whole dollars
+  maxStock: number; // positive integer maximum quantity per purchase
+}
+
+interface BalanceConfig {
+  baseSaleSuccess: number;            // 0..1
+  heatPenaltyPerHeatPoint: number;    // >= 0
+  quantityPenaltyPerUnit: number;     // >= 0; MVP default 0
+  minSuccessChance: number;           // 0..1
+  maxSuccessChance: number;           // 0..1
+  tagAffinityBonus: number;           // 0..1
+  baseTransactionRisk: number;        // integer >= 1
+  rejectedSaleRiskMultiplier: number; // > 0
+  saleTimeCostMinutes: number;        // integer >= 0
+  restockTimeCostMinutes: number;     // integer >= 0
+  charityTimeCostMinutes: number;     // integer >= 0
+  bribeTimeCostMinutes: number;       // integer >= 0
+  restTimeCostMinutes: number;        // positive integer
+  heatThreshold: number;              // 100 in the slice
+  maxReputation: number;              // 100 in the slice
+  maxInventoryPerItem: number;        // positive integer, default 30
+  bribe: {
+    cost: number;           // positive integer whole dollars
+    successChance: number;  // 0..1
+    heatReduction: number;  // integer >= 1
+  };
+  charity: {
+    moneyPerHeatPoint: number;       // positive integer
+    moneyPerReputationPoint: number; // positive integer
+    minDonation: number;             // positive integer >= both divisors
+  };
+  initial: {
+    money: number;
+    heat: number;
+    reputation: number;
+    day: number;
+    minutes: number;
+    candyId: ItemId;
+    candyQuantity: number;
+  };
+}
+```
+
+`ContentRegistry` is the core's read-only view of immutable definitions and balance configuration:
+
+```ts
+interface ContentRegistry {
+  readonly version: string;
+  readonly balance: BalanceConfig;
+  getDistrict(id: DistrictId): DistrictDefinition;
+  getNpc(id: NpcId): NpcDefinition;
+  getItem(id: ItemId): ItemDefinition;
+  getCandy(id: ItemId): CandyDefinition;
+  getChannel(id: ChannelId): SalesChannelDefinition;
+  getSkill(id: SkillId): SkillDefinition;
+  getDialogueTree(id: DialogueTreeId): DialogueTreeDefinition;
+  getCharity(id: InteractionId): CharityDefinition;
+  getSupplier(id: InteractionId): SupplierDefinition;
+  /** Backed by the validated Tiled collision layer for the district. */
+  isWalkable(districtId: DistrictId, x: number, y: number): boolean;
+}
+```
+
+### 6.4 Tiled map contract
+
+Maps are authored as Tiled JSON (`.tmj`) under `public/assets/maps/` and loaded with relative URLs.
+
+- **File:** `public/assets/maps/downtown.tmj`
+- **Map format:** orthogonal, finite, `renderorder: "right-down"`, `tilewidth: 16`, `tileheight: 16`.
+- **Layers (exact names and order):**
+  1. `ground` — tile layer with the visible floor/ground tiles.
+  2. `collision` — tile layer of the same dimensions; any non-zero tile GID is solid.
+  3. `objects` — object layer with spawn, NPC, charity, and supplier markers.
+- **Object contract:** each object's Tiled class/type is one of `spawn`, `npc`, `charity`, `supplier`, and it has a custom string property `contentId`:
+  - `spawn` → `DistrictId` (one required; its position is the district spawn point and feet anchor)
+  - `npc` → `NpcId`
+  - `charity` → `InteractionId`
+  - `supplier` → `InteractionId`
+- **Embedded tileset only:** `.tmj` must contain an embedded tileset (`tilesets[].source` must be absent; external `.tsx` files are not supported by the loader). Required embedded metadata matches shared constants in `src/game/world/tileset-contract.ts`: `name: "tileset-16"`, `tilewidth: 16`, `tileheight: 16`, `margin: 0`, `spacing: 0`, `tilecount: 64`, `columns: 8` (8×8 tiles, `128×128` px). `tileset-contract.ts` contains only pure constants and MUST have zero Phaser/DOM imports so Node content tests can import it safely.
+- **Placeholder texture coupling:** MVP generates a runtime canvas texture under the exact key `tileset-16` with the dimensions above. Runtime Phaser texture generation lives in the separate `src/game/world/placeholder-textures.ts` module (invoked by `BootScene`), never in `tileset-contract.ts`; `MapLoader` calls `map.addTilesetImage('tileset-16', 'tileset-16')`. A future real tileset PNG replaces the generated texture under the same key/path (`assets/tilesets/tileset-16.png`) without changing map metadata.
+- **Node tests:** tests under `tests/content/` and `tests/helpers/` (outside `src/core/`) read `.tmj` with `node:fs` and validate layers, classes, `contentId` references, tile size, and embedded-tileset metadata. Those tests import only `tileset-contract.ts` and never the Phaser runtime module.
+
+### 6.5 Content validation
+
+At startup and in tests, validate that:
+
+- IDs are unique within their content type. `InteractionId` is a shared namespace: charity and supplier IDs MUST be unique across both collections combined, and `district.interactionIds` and Tiled markers MUST resolve via that unambiguous combined lookup.
+- Every referenced item, NPC, district, channel, charity, supplier, dialogue node, skill, and interaction exists.
+- Numeric values are within allowed ranges, including integer currency/risk values.
+- `bribe.heatReduction >= 1` so a successful bribe always leaves heat strictly below the threshold (post-bribe heat `<= heatThreshold - 1`).
+- `charity.moneyPerHeatPoint >= 1`, `charity.moneyPerReputationPoint >= 1`, and `charity.minDonation >= max(moneyPerHeatPoint, moneyPerReputationPoint)`.
+- Every Tiled spawn marker, NPC marker, charity marker, and supplier marker has a valid content ID; required layers exist; the embedded tileset matches the contract; external `.tsx` sources are rejected.
+- Dialogue trees have a valid start node, reachable nodes, no missing next-node/choice references, and every `DialogueAction` references existing content IDs.
+- The initial state satisfies invariants (stock within cap, money/heat/reputation in range).
+
+Invalid content fails fast before the game starts, with a readable list of validation issues (shown in a startup error screen; see `game-shell`).
+
+---
+
+## 7. Commands, events, and rules
+
+### 7.1 Command result
+
+```ts
+interface CommandResult {
+  state: GameState;
+  events: GameEvent[];
+  error?: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+```
+
+There are two kinds of failure:
+
+1. **Validation failure:** invalid input, insufficient stock/funds, unknown ID, wrong game status, or disallowed operation. State remains unchanged, including `rng`.
+2. **Gameplay failure:** a sale is rejected or a bribe check fails. The command is valid, so state changes (including one RNG draw and configured risk/time) and events are produced.
+
+### 7.2 Command categories and dependencies
+
+**Pure domain commands** (run through `transition(state, command, { content })`):
+
+- `SELL_CANDY` — `{ candyId, channelId, npcId, quantity }`
+- `BUY_CANDY_STOCK` — `{ supplierId, quantity }`
+- `DONATE_CHARITY` — `{ charityId, amount }`
+- `OFFER_BRIBE` — `{}` (only in `policeEncounter`, affordability checked)
+- `ACCEPT_ARREST` — `{}` (only in `policeEncounter`)
+- `REST_OR_ADVANCE_TIME` — `{}` (advances by configured cost; triggers day rollover)
+- Reserved future commands: `USE_ITEM`, `LEARN_SKILL`, `TRAVEL_TO_DISTRICT`, `UNLOCK_CHANNEL`
+
+`RESOLVE_POLICE_ENCOUNTER` is retired; its ambiguity is replaced by `OFFER_BRIBE` and `ACCEPT_ARREST`.
+
+**Frame synchronization commands** (high-frequency; no RNG, no clock advance, no events, no persistent log entries):
+
+- `SYNC_PLAYER_TRANSFORM` — `{ x, y, facing }`
+- `SET_PLAYER_FACING` — `{ facing }`
+
+**Session/persistence operations** (run by `GameSession`/`GameStore` with `SaveManager`, not as pure transitions):
+
+- `newGame(seed)`, `load(slotId)`, `save(slotId)`, `deleteSave(slotId)`, `exportSave(slotId)`, `importSave(jsonText, targetSlotId)`
+
+World interaction and dialogue navigation are UI/controller operations. They may dispatch domain commands or open UI screens, but they do not require core state for active dialogue.
+
+```ts
+interface Clock {
+  nowIso(): string;
+  nowMs(): number;
+}
+
+interface IdGenerator {
+  next(prefix: string): string;
+}
+
+interface TransitionDependencies {
+  content: ContentRegistry;
+}
+```
+
+- `transition(state, command, { content })` receives only `TransitionDependencies` and reads `content` only. `Clock` and `IdGenerator` stay strictly in `GameSession`/`SaveManager` dependencies for `savedAt`, `saveId`, and playtime metadata; wall-clock time and non-deterministic IDs must never influence deterministic state or events.
+- `gameId` is derived deterministically from the seed (`"game-" + hashSeed(seed).toString(16).padStart(8, "0")`).
+- `encounterId` is `"encounter-" + state.police.nextEncounterSeq`, with `nextEncounterSeq` incremented when an encounter starts and stored in `GameState`. Identical seeds and commands therefore produce identical state and events.
+
+### 7.3 Events
+
+Core transitions return events; there is no persisted `eventLog`.
+
+- `GameStarted`
+- `GameLoaded`
+- `GameSaved`
+- `SaleCompleted`
+- `SaleRejected`
+- `StockPurchased`
+- `InventoryChanged`
+- `MoneyChanged`
+- `HeatChanged`
+- `ReputationChanged`
+- `ClockAdvanced`
+- `PoliceEncounterStarted`
+- `BribeAccepted`
+- `BribeRejected`
+- `PlayerArrested`
+- `CharityDonated`
+- `ChannelUnlocked`
+- `NotificationRaised`
+
+Events are used by the UI, audio manager, tests, and future analytics. `GameSaved`/`GameLoaded` are emitted by session operations, not by the pure simulation transition. Dialogue UI events are UI-local.
+
+### 7.4 Sales, restock, and time rules
+
+#### Sales formula
+
+All currency is integer whole dollars. `Math.round` returns an integer.
+
+```text
+unitPrice = max(
+  1,
+  round(
+    candy.basePrice
+    * district.priceMultiplier
+    * channel.priceMultiplier
+    * npc.preferences.priceMultiplier
+  )
+)
+totalProceeds = unitPrice * quantity
+
+tagAffinityBonus =
+  candy.tags intersects npc.preferences.candyTags
+    ? balance.tagAffinityBonus
+    : 0
+
+skillBonus = sum(
+  rank * skill.saleSuccessBonusPerRank
+  for owned skills
+)
+
+heatPenalty = heat * balance.heatPenaltyPerHeatPoint
+quantityPenalty =
+  max(0, quantity - 1) * balance.quantityPenaltyPerUnit
+
+successChance = clamp(
+  balance.baseSaleSuccess
+  + npc.preferences.trustBonus
+  + district.demandBonus
+  + channel.successBonus
+  + tagAffinityBonus
+  + skillBonus
+  - heatPenalty
+  - quantityPenalty,
+  balance.minSuccessChance,
+  balance.maxSuccessChance
+)
+
+perUnitRisk =
+  candy.baseRisk
+  * channel.riskMultiplier
+  * district.riskMultiplier
+
+outcomeRiskMultiplier =
+  success ? 1 : balance.rejectedSaleRiskMultiplier
+
+riskAdded = max(
+  1,
+  round(
+    (balance.baseTransactionRisk + perUnitRisk * quantity)
+    * outcomeRiskMultiplier
+  )
+)
+```
+
+- Every field name above maps 1:1 to the interfaces in §6.3.
+- A single `SELL_CANDY` command is **all-or-nothing**: one seeded RNG draw resolves the whole quantity. Per-unit resolution is a future option.
+- Invalid commands (zero/negative/non-integer/non-finite quantity, quantity greater than stock, unknown IDs) fail validation with no state, RNG, NPC, flag, or stat change.
+- On a valid sale attempt (success or rejection): `npc.interactions += 1`. Invalid commands do not increment it.
+- On success: remove candy, add `totalProceeds` integer money, add `riskAdded` heat (clamped), `npc.relationship = min(100, npc.relationship + 1)`, `stats.salesCompleted += 1`, `stats.totalEarned += totalProceeds`, `channels[channelId].salesCompleted += 1`, `flags.firstSaleCompleted = true`, advance clock by `saleTimeCostMinutes`, emit `SaleCompleted` and related events.
+- On rejection: candy is not removed, money does not increase, add rejection `riskAdded` (lower via `rejectedSaleRiskMultiplier`), `npc.relationship` stays unchanged, `stats.salesRejected += 1`, `flags.firstSaleCompleted` stays unchanged, advance clock, emit `SaleRejected` and a notification.
+- `quantityPenaltyPerUnit` defaults to `0` in the vertical slice so bulk sales are not double-penalized; bulk sales save flat `baseTransactionRisk` and RNG draws compared with repeated single-unit sales.
+- `BUY_CANDY_STOCK`: validates positive integer quantity `<= supplier.maxStock`, `totalCost = supplier.unitCost * quantity <= money`, and resulting stock `<= balance.maxInventoryPerItem`. On success subtracts money, adds stock, sets `flags.metSupplier = true`, advances clock by `restockTimeCostMinutes`, emits `StockPurchased`, `InventoryChanged`, `MoneyChanged`, `ClockAdvanced`. Invalid purchases leave state, including `flags.metSupplier`, unchanged. No RNG draw, no heat risk.
+- Zero-stock sale: confirming a sale with quantity 0 or with 0 owned stock is rejected; the sale UI shows an out-of-stock state and disables confirmation.
+
+#### Balance defaults (vertical slice)
+
+These concrete defaults live in `balance-config.ts`/content and are asserted by economic sanity tests:
+
+| Setting | Default |
+|---|---|
+| Starting money / heat / reputation | `30` / `0` / `0` |
+| Starting clock | day `1`, `480` minutes (`08:00`) |
+| Starting candy | `sour-strawberry`, quantity `10` |
+| Candy `basePrice` / `baseRisk` / tags | `7` / `1` / `["fruity", "sour"]` |
+| District multipliers / demand bonus | `1.0` / `1.0` / `0` |
+| NPC preferences | `priceMultiplier: 1.0`, `trustBonus: 0`, `candyTags: ["fruity"]` |
+| Street channel | `mode: active`, price `1.0`, risk `1.0`, successBonus `0` |
+| `baseSaleSuccess` / `tagAffinityBonus` | `0.65` / `0.05` |
+| `heatPenaltyPerHeatPoint` / `quantityPenaltyPerUnit` | `0.002` / `0` |
+| `minSuccessChance` / `maxSuccessChance` | `0.1` / `0.95` |
+| `baseTransactionRisk` / `rejectedSaleRiskMultiplier` | `1` / `0.5` |
+| Supplier unit cost / max stock | `2` / `30` |
+| `maxInventoryPerItem` | `30` |
+| Charity `moneyPerHeatPoint` / `moneyPerReputationPoint` / `minDonation` | `1` / `5` / `5` |
+| Bribe cost / successChance / heatReduction | `25` / `0.5` / `60` |
+| Time costs: sale / restock / charity / bribe / rest | `10` / `5` / `5` / `5` / `60` min |
+| Heat threshold / max reputation | `100` / `100` |
+
+QA seeds under this configuration (first sale attempt, 70% success chance at heat 0): `candyland` → success (`0.1557 < 0.70`); `lucky` → rejection (`0.9662 >= 0.70`).
+
+#### Action-based time
+
+- Game time is action-based; there is no real-time tick in the vertical slice.
+- Each valid domain action advances `clock.minutes` by its configured integer cost:
+  - `SELL_CANDY`: `saleTimeCostMinutes` (10)
+  - `BUY_CANDY_STOCK`: `restockTimeCostMinutes` (5)
+  - `DONATE_CHARITY`: `charityTimeCostMinutes` (5)
+  - `OFFER_BRIBE`: `bribeTimeCostMinutes` (5)
+  - `REST_OR_ADVANCE_TIME`: `restTimeCostMinutes` (60)
+- Rollover: `total = clock.minutes + cost`; `clock.day += Math.floor(total / 1440)`; `clock.minutes = total % 1440`.
+- Frame sync commands never advance time.
+- Same seed + same valid command sequence always yields identical `clock.day` and `clock.minutes`.
+- If real-time schedules are added later, time must enter the core through discrete fixed-step `ADVANCE_TIME` commands excluded from persisted logs; browser visibility pauses only rendering/audio/input timers today.
+
+### 7.5 Heat and police rule
+
+Heat is always clamped to `0..100`.
+
+- **Any** valid command that increases heat to `>= 100` (successful sale, rejected sale, or any future risk-adding action) triggers the encounter: heat becomes `100`, `status` becomes `policeEncounter`, `police.encounterId = "encounter-" + nextEncounterSeq`, `nextEncounterSeq` increments, and `PoliceEncounterStarted` is emitted.
+- `heatThreshold` is `100`; config validation requires `threshold = 100` for the MVP UI and `bribe.heatReduction >= 1`.
+- During `policeEncounter`, only `OFFER_BRIBE` and `ACCEPT_ARREST` are accepted; movement, sales, restock, charity, dialogue, and rest are blocked by modal input ownership and core status validation.
+
+**`OFFER_BRIBE`:**
+- Valid only when `status === 'policeEncounter'` and `money >= balance.bribe.cost`. If unaffordable, return a validation error with no state/RNG change; the UI keeps `ACCEPT_ARREST` enabled.
+- Consumes exactly one RNG draw against `balance.bribe.successChance`.
+- On every valid `OFFER_BRIBE` attempt (success or failure), increment `stats.bribesAttempted`; validation failures do not increment it.
+- On success: subtract `bribe.cost` from money, reduce heat by `bribe.heatReduction` (clamped to `0..100`; guaranteed `<= 99` by config validation), advance clock, clear `police.encounterId`, set `status = 'playing'`, emit `BribeAccepted`, `MoneyChanged`, `HeatChanged`, `ClockAdvanced`.
+- On failure: **do not deduct money**, advance clock, clear encounter, set `status = 'arrested'`, emit `BribeRejected` and `PlayerArrested`. No further run actions are allowed.
+
+**`ACCEPT_ARREST`:**
+- Always valid in `policeEncounter` (including when the bribe is unaffordable).
+- No RNG draw, no money change, and no clock advance; transitions directly to `status = 'arrested'`, clears `police.encounterId`, and emits `PlayerArrested`.
+
+**Arrest:**
+- Arrest is terminal for the current run in the vertical slice. While `arrested`, all domain commands except session operations are rejected; the arrest screen offers only Load Game and New Game.
+
+**Saving during encounter/arrest:**
+- Manual saves are blocked in both `policeEncounter` and `arrested`; `canSave(state)` returns true only when `status === 'playing'`.
+- No save is taken inside an encounter, so deterministic bribe rolls cannot be reload-scummed. Autosave runs only after any valid domain command increments `clock.day` while `playing` (see §10.2).
+
+### 7.6 Charity and reputation rule
+
+- Donation `amount` must be a positive integer (whole dollars), finite, `<= money`, and `>= charity.minDonation`. Otherwise validation fails with no state/RNG change.
+- Heat reduction and reputation gain are integer formulas:
+
+```text
+heatReduced = min(heat, floor(amount / charity.moneyPerHeatPoint))
+reputationGained = min(
+  balance.maxReputation - reputation,
+  floor(amount / charity.moneyPerReputationPoint)
+)
+```
+
+- With defaults (`moneyPerHeatPoint = 1`, `moneyPerReputationPoint = 5`, `minDonation = 5`): donating `25` reduces heat by `25`, increases reputation by `5`, adds `25` to `stats.totalDonated`, costs `25` money, advances clock by `charityTimeCostMinutes`, and emits `CharityDonated`, `MoneyChanged`, `ReputationChanged`, `HeatChanged`, `ClockAdvanced`.
+- Because of floor arithmetic, splitting a sum into multiple donations never yields more heat reduction or reputation than donating the sum at once: `floor(a/d) + floor(b/d) <= floor((a+b)/d)`. Example: two `$5` donations give `-10` heat and `+2` reputation; one `$10` donation gives `-10` heat and `+2` reputation. Strict subadditivity case: two `$8` donations give `-16` heat and `+2` reputation (`1 + 1`), while one `$16` donation gives `-16` heat and `+3` reputation (`floor(16 / 5) = 3`). Donating `$1` is rejected by `minDonation`.
+- Reputation is an integer clamped to `0..100`. In the vertical slice it is tracked and displayed but does not alter prices or NPC trust; future content may use it.
+
+---
+
+## 8. Simulation systems
+
+| System | Responsibility |
+|---|---|
+| Inventory | Item quantities, stacking, add/remove operations, supplier purchase validation, insufficient-stock errors |
+| Economy | Prices, district/channel/NPC modifiers, demand, integer currency |
+| Sales | Sale offers, all-or-nothing seeded outcome, quantity validation, outcomes, sales stats |
+| Restock | Supplier stock purchases, cost/stock-cap validation, time cost |
+| Risk | Heat changes, clamping, risk sources, action-based decay hooks (future) |
+| Police | Threshold detection from any risk source, encounter state, bribe/surrender resolution, arrest state |
+| Charity / Reputation | Integer-scaled charity formula, bounded reputation, future trust effects |
+| Channels | Unlock requirements and channel-specific price/risk/success modifiers, reserved passive fields |
+| Progression | XP, levels, skill points, skill effects, stats (types reserved; formulas support `skillBonus`) |
+| Time | Action-based day/minute advancement and rollover |
+| NPC | Relationship, trust/preferences, interaction counts, future schedules |
+| Save | Envelope serialization, slot metadata, validation, migrations, import/export, corrupt-slot isolation |
+| Content | Lookup and validation of immutable definitions, balance, and map marker references |
+
+Systems are small functions/modules rather than one large `GameState` class. The engine facade composes them, but business rules are testable without Phaser or the DOM.
+
+---
+
+## 9. Phaser presentation and canvas UI
+
+### 9.1 Scenes
+
+- **BootScene:** Configure pixel rendering, WebGL checks, and generate any required placeholder textures (including the `tileset-16` texture matching the Tiled contract).
+- **PreloadScene:** Load Tiled maps and bitmap font (`tileset-16` runtime texture via Boot), sprites, and audio using relative asset URLs (`assets/...`, never leading-slash `/assets/...`); show a loading bar.
+- **MainMenuScene:** Title screen with New Game, Continue, Load Game, and a settings placeholder. This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only seed input is shown when `import.meta.env.DEV`).
+- **WorldScene:** Renders the district tilemap, player, NPCs, supplier, charity point, collision, camera, and world-space prompts.
+- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals, toasts, and save/load screens.
+
+The UI scene must not duplicate simulation rules. It renders view models and dispatches commands/session operations.
+
+The bootstrap checks for WebGL support before creating the game. With Phaser 4.3, the game uses `Phaser.WEBGL` explicitly; if unavailable, the app shows an accessible DOM message explaining that WebGL is required. MVP avoids WebGL-only mask/filter APIs (no `Filter` or `GeometryMask` usage).
+
+### 9.2 Bridge and store
+
+`GameStore` owns the current `GameState` and exposes:
+
+- `getState()`
+- `subscribe(listener)` — domain-state listeners
+- `select<T>(selector, listener, equals?)` — selector subscriptions using `Object.is` by default and a shallow-equality helper for view models
+- `dispatch(command)` — pure domain/frame commands
+- `flushPlayerTransform()` — synchronously commits the latest player position/facing into state before reading for save, interaction, pause, or scene shutdown
+
+`PhaserEventBridge` converts core events into Phaser scene events or direct UI callbacks. Scenes and UI components must not mutate `state` directly.
+
+Performance requirement: walking/movement (`SYNC_PLAYER_TRANSFORM`) must not re-render HUD or static panels. Selector subscriptions with equality checks ensure listeners only run when their selected view model changes. `GameSession` invokes `flushPlayerTransform()` before `save`, `INTERACT`, pause entry, and scene shutdown so a save immediately after stopping movement stores the exact final coordinate.
+
+### 9.3 Canvas UI toolkit
+
+The first version builds a small reusable toolkit instead of creating every menu ad hoc:
+
+- `Panel` with nine-slice or simple pixel borders
+- `Button` with mouse, hover, focus, and keyboard activation
+- `Label` and bitmap-font typography helpers
+- `ProgressBar` for heat, XP, and health-like meters
+- `QuantitySelector`
+- `ListView` for inventory, save slots, and dialogue choices
+- `Modal` with focus trapping and input blocking on a modal stack
+- `Toast` for transient feedback
+- Tabs for future inventory/skills/map categories
+
+The theme centralizes palette colors, bitmap font key/sizes, border thickness, spacing scale, focus outline, and disabled/error/success states.
+
+**File picker contract (`src/platform/browser/read-file.ts`):** Canvas UI cannot open an OS file picker directly. The adapter maintains a hidden `<input type="file" accept="application/json,.json">` in the DOM and `click()`s it synchronously inside the trusted pointer/key handler that selects Import (delayed/async invocation is blocked by Safari/Firefox). It clears `input.value` after selection or cancel so re-importing the same file fires `change`, resolves a typed result, and restores focus to the Import control/screen after the dialog closes.
+
+**Fonts:** Use a bitmap font (`.fnt` + `.png`) loaded in `PreloadScene`; all canvas text uses bitmap fonts, so drawing never races against `document.fonts.ready`. If a future web font is used, await `document.fonts.ready` before creating canvas text.
+
+### 9.4 Input and navigation
+
+- Movement: WASD and arrow keys
+- Interact/confirm: `E`, `Enter`, or `Space`
+- Cancel/close: `Escape`
+- Inventory: `I` (primary) or `Tab`
+- Pause: `Escape` when no modal is open, or `P`
+- Mouse: clickable UI, dialogue choices, and interaction prompts
+
+**Modal precedence table:**
+
+| Context | `Escape` | `Enter`/`E`/`Space` | `P` | `I`/`Tab` |
+|---|---|---|---|---|
+| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load) | Close/cancel top modal (skips dialogue actions) | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
+| Pause menu open | Close pause and resume | Activate focused control | Close pause and resume | Ignored |
+| Police encounter modal open | Ignored (must resolve via Bribe or Accept Arrest; never opens Pause) | Activate focused control (Bribe/Accept Arrest) | Ignored | Ignored |
+| No modal, `status === 'playing'` | Open pause menu | World Interact | Open pause menu | Toggle inventory screen |
+| Title screen | Ignored | Activate focused title action | Ignored | Ignored |
+| Arrest screen (`status === 'arrested'`) | Ignored | Activate focused arrest action (Load Game/New Game) | Ignored | Ignored |
+
+- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. `Escape` never dismisses the police encounter or arrest screen.
+- `P` opens or closes Pause only with an empty modal stack in `playing`; it is ignored in dialogue, all other modals, `policeEncounter`, title, and `arrested`.
+- `I`/`Tab` toggles the inventory screen only while `status === 'playing'` with no blocking modal; it is ignored inside dialogue, all other modals, `policeEncounter`, title, and `arrested`.
+- Action keys are edge-triggered (`JustDown`) and consumed by the active context. After a modal/dialogue closes, a short input suppression (`150 ms` or until key-up) prevents the closing key press from re-triggering world Interact on a nearby NPC.
+- `preventDefault()` is applied to game keys (`Arrow*`, `Space`, `Tab`, and other handled keys) so `Tab` does not traverse browser focus and arrows/space do not scroll the page.
+- Held keys are cleared on `window.blur`, on `document.visibilitychange` when hidden, and when opening the native file picker, so keys do not stick after Alt-Tab or dialogs.
+- Movement is 8-direction. Diagonal velocity is normalized by `1 / √2` so diagonal speed equals cardinal speed. Facing uses 4 directions: if any horizontal input is held, facing is `left`/`right` from the horizontal component (horizontal priority on diagonals); otherwise `up`/`down`.
+- When any modal is open, world movement and interaction input is disabled. The UI toolkit maintains a modal stack and returns focus to the previously focused control when a modal closes.
+
+### 9.5 Visual presentation
+
+- Use nearest-neighbor texture filtering (`pixelArt: true`) for pixel art.
+- **Logical canvas resolution:** `640×360` (16:9). The world camera uses `2×` zoom, giving a `320×180` logical pixel-art world view; UI renders at native `640×360` logical units. At `1280×720` the canvas scales exactly `2×`, and at `1920×1080` exactly `3×`; other viewports use aspect-preserving fit with letterboxing. All MVP screens are designed to fit within `640×360` without scrolling or clipping and are verified at `1280×720` and `1920×1080`.
+- Bitmap pixel font (`.fnt` + `.png`) for headings, HUD, dialogue, and menu text; consistent 16-bit palette and nine-slice panels.
+- Placeholder shapes/colored rectangles are acceptable until final art is available.
+- Avoid Phaser 4 deprecated Canvas rendering, `GeometryMask`, and `Filter` in the MVP.
+
+---
+
+## 10. Persistence
+
+### 10.1 Storage port
+
+The port lives in `src/core/ports/SaveStorage.ts`; browser/test implementations live in `src/platform/storage/`.
+
+```ts
+interface SaveStorage {
+  listSlots(): Promise<SaveSlotMetadata[]>;
+  read(slotId: SaveSlotId): Promise<SaveEnvelope | null>;
+  write(slotId: SaveSlotId, save: SaveEnvelope): Promise<void>;
+  delete(slotId: SaveSlotId): Promise<void>;
+}
+
+interface SaveSlotMetadata {
+  slotId: SaveSlotId;
+  kind: 'manual' | 'autosave';
+  exists: boolean;
+  corrupt: boolean;
+  error?: string;
+  saveId?: string;
+  schemaVersion?: number;
+  contentVersion?: string;
+  savedAt?: string;
+  playtimeMs?: number;
+  summary?: {
+    day: number;
+    money: number;
+    heat: number;
+    districtName: string;
+  };
+}
+```
+
+Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
+
+- `listSlots()` always returns an entry for each fixed slot. A corrupt/unparseable stored slot is reported as `{ exists: true, corrupt: true, error }` and never prevents other slots from listing.
+- `read()` returns `null` for an empty slot and rejects/throwing a typed storage error for a corrupt slot.
+- Storage failures use typed error codes (`unavailable`, `quota`, `corrupt`, `io`) so the UI can show readable messages. A failed write must not alter an existing slot as observed by subsequent reads.
+- The first implementations are `LocalStorageSaveStorage` (namespaced keys, e.g. `candyland:save:<slotId>`) and `InMemorySaveStorage` for tests.
+- The browser adapter reads each of the four fixed keys independently inside per-slot `try/catch`; no separate metadata index can drift out of sync.
+- An `IndexedDbSaveStorage` can be added later behind the same port.
+
+### 10.2 Save manager and session behavior
+
+- **Can save:** `canSave(state)` is true only when `status === 'playing'`. Manual save is blocked in `policeEncounter` and `arrested`.
+- **Manual save:** writes envelope to selected manual slot. If the slot is occupied, the UI requires explicit overwrite confirmation; the saved envelope gets a new `saveId`, current `savedAt`, and accumulated `playtimeMs`.
+- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, restock, donation, or successful bribe) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
+- **Load:** reads, validates, migrates if supported, validates content references, sanitizes position (out-of-bounds/solid → spawn fallback), restores state and accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
+- **Delete:** deletes a slot after explicit confirmation; other slots are unaffected.
+- **Continue:** selects the most recent valid save across all fixed slots by highest `savedAt`; corrupt/invalid slots are ignored. Ties on equal `savedAt` are broken deterministically by slot priority `slot-1` > `slot-2` > `slot-3` > `autosave`. If no valid save exists, Continue is disabled/shows an empty-state message.
+- **Export:** exports the selected slot's envelope JSON as a file download using relative/browser APIs; no server involved. Slot-backed export requires readable storage; exporting the active in-memory session envelope remains available when storage is unavailable (see below).
+- **Import:** validates and migrates the JSON before writing. Invalid/malformed/unsupported files show an error and never overwrite existing saves. The selected target manual slot overrides `envelope.slotId`, while `saveId` is preserved. If no empty manual slot exists, the player must choose a slot and confirm overwrite; importing into `autosave` is not allowed.
+- **Corrupt slots:** listed with an error badge, cannot be loaded, and can be deleted or overwritten after confirmation.
+- **Storage unavailable/quota:** Quota failures surface a readable error and preserve existing slots. When storage is unavailable, slot listing, reading, writing, deleting, and slot-backed import/export fail with a typed `unavailable` error; the save/load screen shows a readable warning with slot actions disabled, existing storage contents remain untouched, and the app remains usable for unsaved play. Import requires storage to write a target slot and is unavailable until storage returns. Exporting the active in-memory session envelope (a separate action available while a session is active, using the session's current state and generated metadata with `slot-1` as fallback `slotId`) remains available because it does not require storage.
+- **Playtime:** `GameSession` tracks visible active play time and adds it to loaded `playtimeMs`; saves persist the total.
+
+### 10.3 Migrations
+
+`schemaVersion` lives on the save envelope only. Each migration transforms version `n` to `n + 1` atomically for envelope metadata and state, with a test from the previous version. Unsupported future versions are rejected without modifying the stored save. During early development, breaking save changes are expected, but the migration mechanism exists from the first persisted format.
+
+---
+
+## 11. Browser platform and non-functional requirements
+
+### Performance
+
+- Target 60 FPS on current desktop Chromium and Firefox for the vertical slice.
+- Core command processing for MVP actions should take less than 1 ms in normal cases.
+- Save/load for MVP-sized state should complete within 100 ms.
+- Avoid per-frame allocations in hot movement/render paths where practical.
+- Selector-based subscriptions must prevent HUD/menu re-renders on walking/transform sync.
+
+### Compatibility and deployment
+
+- Support current evergreen Chrome, Edge, Firefox, and Safari.
+- Phaser 4.3 uses `Phaser.WEBGL`; bootstrap verifies WebGL and shows an explicit DOM message if unavailable. If Phaser 4 has a blocking compatibility or typing issue, the fallback is the latest stable Phaser 3 release, with this spec updated accordingly.
+- Vite config sets `base: './'` and all asset URLs are relative (`assets/...`, not `/assets/...`) so the build works under nested paths such as `/candyland/` and in itch.io iframes.
+- Node floor is `>= 22.20.0` (`package.json` engines + `.nvmrc`). Dev/preview scripts bind `0.0.0.0` for the Docker environment.
+
+### Browser behavior
+
+- Clamp frame delta to avoid large jumps after stalls.
+- Tab visibility pauses/suspends rendering, audio, and input timers and clears held keys. Gameplay time is action-based, so there is no real-time clock to pause; if real-time schedules are added later, they must enter via discrete fixed-step commands excluded from persisted logs.
+- Start audio only after the first trusted user gesture on the title screen (New Game/Continue/click/key). Audio suspends when hidden and supports a session mute toggle; browsers without usable Web Audio fail silently without breaking gameplay.
+- HTTP serving only; do not rely on opening `index.html` via `file://`.
+- Compress JS and assets with the static host's gzip/Brotli support.
+- File picker import follows the synchronous user-gesture contract in §9.3.
+
+### Accessibility and usability
+
+- All MVP actions must be keyboard-operable.
+- Focus states must be clearly visible.
+- Heat must not rely on color alone. The HUD displays the numeric heat value and a text label (see bands below).
+- **Heat label bands** (used by selectors and HUD): `0–24` → `Low`; `25–49` → `Watch`; `50–74` → `High`; `75–99` → `Critical`; `100` → `Bust`.
+- Text must meet readable contrast against panels.
+- Avoid rapid full-screen flashing.
+- Full screen-reader support is not expected for canvas UI in the first slice. Startup/WebGL error fallbacks may use accessible DOM overlays.
+
+---
+
+## 12. Testing and verification
+
+### Automated tests
+
+**Core unit tests**
+
+- Inventory add/remove, stacking, zero quantities, insufficient stock
+- Supplier restock: sufficient/insufficient funds, stock cap, validation, time/events, `flags.metSupplier` set only on valid purchases
+- Sale price rounding/integer outputs, success-chance clamping, tag affinity, heat penalty, skill bonus
+- All-or-nothing sale uses exactly one RNG draw; success/rejection state changes including `npc.interactions`/`relationship`, stats, channel sales count, and `flags.firstSaleCompleted`
+- Zero-stock sale rejection and no state change
+- Heat clamping at 0 and 100; heat label bands
+- Police trigger from any heat-increasing action (including rejected sales)
+- Successful/failed/unaffordable bribe; `ACCEPT_ARREST`; post-bribe heat `< 100`; no money deduction on failed bribe; `stats.bribesAttempted`
+- Charity validation, integer formulas, strict split-donation scenario (`$8 + $8` gives +2 reputation vs `$16` gives +3; both reduce heat by 16), reputation clamp, `stats.totalDonated`
+- Action-based clock advancement and day rollover
+- Autosave trigger from any valid command that increments `clock.day` while playing (including a non-rest sale crossing midnight), never in `policeEncounter`/`arrested`
+- Save eligibility (blocked in encounter/arrested), Continue selection with timestamp tie-break, migration behavior, content/version validation, out-of-bounds position fallback
+- Seeded RNG reproducibility (including documented seed rolls `0.155682`/`0.966211`) and RNG isolation for invalid commands
+
+**Content validation tests**
+
+- Unique IDs including combined charity/supplier `InteractionId` collisions, cross-references, numeric ranges, MVP `ItemKind` (`candy`/`consumable`)
+- Dialogue graph integrity and action references
+- Map `.tmj` contract via `node:fs`: layers, object classes, `contentId` references, embedded tileset metadata, tile size, external `.tsx` rejection
+- Economic sanity: positive expected margin at low heat after restock and charity mitigation
+
+**Boundary tests**
+
+- `tsconfig.core.json` compile without DOM
+- Fixture self-tests proving imports of `phaser`, `@content/*`, `@platform/*`, `@game/*`, `@ui/*`, or use of `window`, `localStorage`, `Date`, `Math.random` inside `src/core/` fail lint/boundary check
+
+**Integration tests**
+
+- New game → restock → sale → rejected sale → heat threshold → police encounter → bribe/arrest
+- New game → charity donation → heat reduction and reputation
+- Save → serialize → load → continue with identical state including RNG continuation
+- Cross-slot import target override and saveId preservation
+- Corrupt slot listing isolation, storage quota/unavailable error propagation, unavailable-storage degraded path where slot operations fail typed `unavailable` while active-session export still produces a valid envelope
+- Same seed + command sequence → strict deep-equal `GameState` and `GameEvent[]`
+
+**Selector tests**
+
+- Inventory view models
+- Heat percentage and label bands
+- Sale preview (integer price/total, success %, risk, heat preview)
+- Clock formatting (`Day 1 08:00`)
+- Dialogue view model with choices/actions
+- Save-slot metadata and Continue selection
+
+### Manual browser verification
+
+- `npm run dev` starts the game locally (binding `0.0.0.0` in the container).
+- `npm run build` produces a static `dist/` bundle.
+- The production build loads from a nested subpath (for example `/candyland/`) with no 404s.
+- WebGL-unavailable fallback displays a readable message.
+- Refresh after save restores the correct state; corrupt slot/quota errors behave; unavailable storage disables slot actions but active-session export still downloads.
+- Keyboard and mouse both work in menus; `Escape`/`P`/`I`/`Tab` precedence and input suppression behave, including `P` and `I`/`Tab` being ignored in modals, dialogue, `policeEncounter`, title, and `arrested`.
+- Movement is blocked by collisions; diagonal speed matches cardinal; facing follows horizontal priority.
+- Modals block world movement; blur/visibility clears held keys.
+- Audio unlocks only after title gesture; mute works; hidden tab suspends audio.
+- Import file picker opens synchronously from the user gesture and re-importing the same file works.
+- The browser console has no unexpected errors.
+
+---
+
+## 13. Acceptance criteria
+
+### AC1: Start a new game
+
+**Given** the player opens the game and selects New Game,  
+**When** loading completes,  
+**Then** the player appears at the district spawn point, the district map renders, and the HUD shows the starting money (`$30`), heat (`0 / Low`), day/time (`Day 1 08:00`), district name, and starting inventory (`10` candies).
+
+### AC2: Move and collide
+
+**Given** the player is in the district,  
+**When** they press movement keys,  
+**Then** the character moves in the requested direction at normalized 8-direction speed, faces left/right/up/down with horizontal priority on diagonals, and cannot pass through collision tiles or solid objects.
+
+### AC3: Discover interactions
+
+**Given** the player is near an NPC, supplier, or charity point,  
+**When** they enter its interaction radius,  
+**Then** an interaction prompt appears; when they leave, the prompt disappears.
+
+### AC4: Talk to an NPC and choose an option
+
+**Given** the interaction prompt is visible for an NPC,  
+**When** the player presses Interact,  
+**Then** the dialogue panel opens with the NPC's name and first node with choices (`Sell candy`, `Talk`, `Leave`), world movement is blocked, selecting `Sell candy` opens the street-sale screen directly without restoring world movement in between, and Cancel closes dialogue without triggering any action.
+
+### AC5: Complete a candy sale
+
+**Given** the player has candy and opens a valid sale interaction,  
+**When** they choose a quantity and confirm an all-or-nothing successful sale,  
+**Then** inventory quantity decreases, money increases by the integer `unitPrice * quantity`, heat increases by the integer computed risk, time advances, and a success notification/event is shown.
+
+### AC6: Handle a rejected sale
+
+**Given** the player attempts a sale and the seeded outcome is failure,  
+**When** the sale resolves,  
+**Then** candy is not removed, money does not increase, the rejection risk is applied (and can trigger the police encounter), time advances, and a rejection message is shown.
+
+### AC7: Prevent invalid sales and handle zero stock
+
+**Given** the player requests zero/negative/non-integer quantity, more candy than they own, or owns zero candy,  
+**When** they open or confirm the sale,  
+**Then** the command is rejected, state (including RNG) is unchanged, and the UI shows a readable validation/out-of-stock message; zero stock disables confirmation.
+
+### AC8: Trigger the police threshold
+
+**Given** the player's heat is below 100,  
+**When** any valid action (including a rejected sale) makes heat reach or exceed 100,  
+**Then** heat is clamped to 100, the game enters the police encounter state, world movement is blocked, the police modal appears, and manual save is unavailable.
+
+### AC9: Resolve an encounter with a bribe
+
+**Given** a police encounter is active and the player has enough money,  
+**When** the bribe check succeeds (one RNG draw),  
+**Then** money decreases by the bribe cost, heat decreases by `heatReduction` and is strictly below 100, the encounter closes, time advances, and world control returns.
+
+### AC10: Fail a bribe or accept arrest
+
+**Given** a police encounter is active,  
+**When** the bribe check fails or the player chooses Accept Arrest (or cannot afford the bribe),  
+**Then** a failed bribe does not deduct money, the game enters the arrested state, shows the arrest screen, blocks further run actions, and only load/new-game recovery is available.
+
+### AC11: Donate to charity
+
+**Given** the player is at the charity interaction,  
+**When** they donate a valid integer amount at least `minDonation`,  
+**Then** money decreases by the amount, heat decreases by `floor(amount / moneyPerHeatPoint)` (capped at current heat), reputation increases by `floor(amount / moneyPerReputationPoint)` (capped at 100), time advances, and the HUD reflects the new values. Invalid donations do not change state, and splitting donations never yields more than donating the sum.
+
+### AC12: Save and load
+
+**Given** the player has made progress while `playing`,  
+**When** they save to a slot, refresh the browser, and load that slot,  
+**Then** money, heat, reputation, inventory, player position/facing, district, clock, flags, stats, status, and RNG state are restored; event-log-dependent state no longer exists; saving is blocked in `policeEncounter`/`arrested`, and out-of-bounds/solid saved positions fall back to the district spawn point.
+
+### AC13: Export and import a save
+
+**Given** the player exports a save,  
+**When** they import the resulting JSON file into a selected manual slot,  
+**Then** the target slot always wins over the exported `slotId`, `saveId` is preserved, the save appears in the save list and can be loaded, and malformed/unsupported files show an error without overwriting existing saves. Corrupt stored slots appear as error entries without breaking other slots.
+
+### AC14: Deterministic simulation
+
+**Given** the same seed and the same sequence of valid commands,  
+**When** two game instances process those commands,  
+**Then** they produce strict deep-equal final `GameState` and emitted `GameEvent[]`; invalid commands consume no RNG draws; saves continue the same RNG sequence.
+
+### AC15: Core/UI boundary
+
+**Given** the simulation core source files,  
+**When** the boundary check and test suite run,  
+**Then** the core compiles without DOM types and has no Phaser, browser-DOM, `@content`, `@platform`, `@game`, `@ui`, `Date`, or `Math.random` usage; boundary fixture violations fail; all core tests pass; typechecking passes; the production build succeeds.
+
+### AC16: Browser production build
+
+**Given** the production build has been created,  
+**When** it is served from a static HTTP server under a nested subpath and opened in a supported browser,  
+**Then** with WebGL available the game loads all assets with zero 404s, starts after a user gesture, unlocks audio only after that gesture, remains playable, and can save/load without server-side APIs; without WebGL a readable fallback message is shown.
+
+### AC17: Buy candy stock
+
+**Given** the player is near the supplier,  
+**When** they purchase a valid quantity,  
+**Then** money decreases by `unitCost * quantity`, inventory increases up to `maxInventoryPerItem`, time advances, and the updated stock/money appear in the HUD; insufficient funds, invalid quantities, or stock cap violations leave all state unchanged.
+
+### AC18: Invalid content fails fast
+
+**Given** content definitions or map markers are invalid,  
+**When** the game starts,  
+**Then** startup validation fails with a readable error listing the issues, and no playable session starts.
+
+### AC-to-capability mapping
+
+| AC | Primary capability/capability area | Owning change |
+|---|---|---|
+| AC1 | `game-shell` (start flow), `simulation-core` (initial state) | `add-canvas-ui-and-saves` / `add-simulation-core` |
+| AC2 | `world-exploration` | `add-world-exploration` |
+| AC3 | `world-exploration` | `add-world-exploration` |
+| AC4 | `npc-dialogue`, `world-exploration`, `candy-sales` | `add-canvas-ui-and-saves` / `add-world-exploration` |
+| AC5 | `candy-sales` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
+| AC6 | `candy-sales`, `risk-and-consequences` | `add-simulation-core` |
+| AC7 | `candy-sales` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (UI) |
+| AC8 | `risk-and-consequences` | `add-simulation-core` |
+| AC9 | `risk-and-consequences` | `add-simulation-core` |
+| AC10 | `risk-and-consequences` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screens) |
+| AC11 | `risk-and-consequences` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
+| AC12 | `save-management` | `add-simulation-core` (manager), `add-canvas-ui-and-saves` (browser adapter/UI) |
+| AC13 | `save-management` | `add-simulation-core` (validation/override), `add-canvas-ui-and-saves` (UI) |
+| AC14 | `simulation-core` | `add-simulation-core` |
+| AC15 | Boundary tooling | `bootstrap-project` |
+| AC16 | `game-shell` | `bootstrap-project` (WebGL/boot), `add-canvas-ui-and-saves` (audio/static verification) |
+| AC17 | `inventory-management` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
+| AC18 | `simulation-core`, `game-shell` | `add-simulation-core` (validation), `add-canvas-ui-and-saves` (error screen) |
+
+---
+
+## 14. Delivery plan
+
+The original oversized single change was split into four sequential OpenSpec changes.
+
+### Change 1 — `bootstrap-project`
+
+**Deliverables**
+
+- Vite + TypeScript + Phaser 4.3 WebGL project with pinned dependencies and Node `>=22.20.0`
+- `base: './'`, npm scripts (`dev`/`preview` binding `0.0.0.0`), path aliases
+- `tsconfig.core.json`, ESLint boundary rules, fixture-based `check:boundaries`
+- Docker/compose alignment (executable cache mount, published ports)
+- Blank Phaser canvas with WebGL fallback message
+- README setup/run/test/build/OpenSpec instructions
+
+**Exit criteria**
+
+- `npm run build` succeeds; nested-subpath static serve has no 404s.
+- `npm run test`, `npm run typecheck`, `npm run lint`, and `npm run check:boundaries` pass.
+- Boundary fixture violations fail as expected.
+
+### Change 2 — `add-simulation-core`
+
+**Deliverables**
+
+- Core ports (`SaveStorage`, `Clock`, `IdGenerator`) and `TransitionDependencies` (`transition` receives `content` only; `Clock`/`IdGenerator` stay in session/save dependencies)
+- Typed state/envelope/content schemas, content validation, action-based clock
+- Seeded RNG, deterministic IDs, RNG isolation
+- Inventory, supplier restock, sales formula, risk/police/bribe/arrest, charity/reputation
+- Save envelope/manager, migrations, in-memory adapter, import/export validation, corrupt-slot/storage error handling
+- Unit/content/integration/determinism/economic-sanity tests
+
+**Exit criteria**
+
+- Full sale → restock → heat → police → bribe/arrest flow works headlessly.
+- Save/load round-trips; deterministic replay passes strict deep equality.
+- `openspec validate add-simulation-core --strict` passes.
+
+### Change 3 — `add-world-exploration`
+
+**Deliverables**
+
+- Tiled `.tmj` contract, map, placeholder tileset contract, relative asset loading
+- Boot/Preload/World scenes, spawn, player, NPC, supplier, charity entities
+- Normalized 8-direction movement, 4-direction facing, collision, camera
+- Proximity prompts and context interaction activation
+- `GameStore` selector subscriptions and synchronous `flushPlayerTransform()`
+
+**Exit criteria**
+
+- Player moves/collides/camera follows/interactions activate for all markers.
+- Transform flush guarantees latest position on save/interact/pause/shutdown boundaries.
+- Map contract tests reject missing layers, external tilesets, and bad `contentId`s.
+
+### Change 4 — `add-canvas-ui-and-saves`
+
+**Deliverables**
+
+- 640×360 canvas UI theme/widgets, bitmap font, modal stack
+- Input precedence, edge-triggered consumption, key clearing, file-picker gesture
+- Title/Continue/New Game (with `?seed=`/dev seed), HUD with heat labels, pause, dialogue choices/actions
+- Inventory, supplier, sale (zero-stock), charity, police/arrest, save/load screens
+- localStorage adapter, Continue selection with tie-break, overwrite/delete confirmations, corrupt-slot badges, quota/unavailable errors, active-session export fallback
+- Audio manager, startup content-validation error screen
+- QA checklist with seeds, manual browser pass, doc sync
+
+**Exit criteria**
+
+- AC1–AC18 pass or have documented exceptions.
+- Production build works under a nested subpath with WebGL fallback and audio gesture behavior.
+- `README.md`, `NOTES.md`, `docs/architecture.md`, and `AGENTS.md` reflect the implemented architecture.
+
+---
+
+## 15. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Canvas UI becomes difficult for complex menus | Slower development of skills/map/inventory | Keep UI components data-driven and separated from rules; 640×360 logical resolution; add a DOM overlay later if canvas UI becomes a bottleneck |
+| Phaser 4.3 requires WebGL and changes APIs | Bootstrap or upgrade friction | Thin WebGL spike in `bootstrap-project`; explicit DOM fallback; avoid deprecated Canvas/filter/mask APIs; fall back to Phaser 3 if necessary |
+| Simulation and Phaser state become duplicated | Bugs and save inconsistencies | Core owns persistent state; Phaser owns only transient render data; selectors and one-way commands; transform flush before save/interact |
+| Save format changes during development | Broken test saves | Single schemaVersion on envelope + migrations from first format; contentVersion and content-ID validation |
+| Balance formulas are guessed | Gameplay may feel unfair or trivial | Keep numbers in config/content; deterministic tests assert integer outputs and economic viability; tune after playable slice |
+| Scope expands to all districts/channels/skills early | Vertical slice never ships | Four sequential changes; placeholders/types only for future systems |
+| Static subpath hosting breaks asset URLs | Blank game on itch.io/GitHub Pages | `base: './'`, relative URLs, nested-path server verification in bootstrap and QA |
+| File picker blocked by browser gesture rules | Import unusable | Hidden input clicked synchronously in pointer/key handler; clear value; restore focus |
+| Save corruption/quota errors | Lost progress or blocked UI | Typed storage errors, per-slot isolation, corrupt badges, no overwrite on invalid import, active-session export fallback while slot import/export require storage |
+| Large Phaser bundle slows first load | Poor demo experience | Compress assets, code-split where practical, exclude unused assets, measure initial load in QA |
+
+---
+
+## 16. Open questions for later decisions
+
+1. Should heat decay passively over in-game time in a future version, or only through charity, bribes, and low-risk behavior? (Deferred; not in slice.)
+2. Should proactive bribery outside encounters be added? (Deferred; reserve `OFFER_BRIBE` context if needed.)
+3. Should police heat become district-specific? (Deferred.)
+4. What XP/skill effects should the skill tree contain? (Types/formula prepared; content deferred.)
+5. How should internet/home/car passive channels use upkeep, capacity, and time? (Reserved fields only.)
+6. Will arrest remain terminal or become jail/bail/confiscation in a future version? (Slice is terminal.)
+7. What pixel font and art/audio assets will be used, and what are their licenses? (Placeholder/bitmap font required for slice.)
+8. Should mobile touch controls be added after the desktop slice?
+9. At what simulation size, if any, would a Rust/WASM core provide a measurable benefit?
+10. Should the city map be canvas-rendered, SVG/DOM, or a Phaser tilemap overlay? (Not in slice.)
+
+---
+
+## 17. Decision log
+
+- **2026-12-31:** Selected the web-first TypeScript path over Godot and Rust/Bevy for the first implementation.
+- **2026-12-31:** Selected Phaser over PixiJS for the first slice because scenes, tilemaps, input, audio, and collision reduce bootstrap time.
+- **2026-12-31:** Selected in-canvas Phaser UI over React/Svelte for the first version to preserve a unified 16-bit presentation and input model. A DOM overlay remains a future option.
+- **2026-12-31:** Deferred Rust/WASM. The initial simulation is expected to be small and menu-driven; TypeScript improves iteration and testing.
+- **2026-12-31:** Chose a modular single-package Vite project over an immediate monorepo, while preserving a core boundary that can later become a package or WASM module.
+- **2026-12-31:** Applied architecture critique decisions: action-based clock; deterministic mulberry32 PRNG + counters; integer whole-dollar currency; sales formula fixes and explicit field names; supplier restock loop; explicit `OFFER_BRIBE`/`ACCEPT_ARREST` contract with failed bribe keeping money and saves blocked in encounter/arrest; scaled charity formula and bounded reputation; core ports moved to `src/core/ports/`; no `eventLog`/`schemaVersion` in `GameState`; 640×360 UI with 320×180 world camera, bitmap font, file-picker gesture contract; `base: './'`; embedded Tiled contract; WebGL with DOM fallback; minimal audio; 3 manual + 1 autosave slot; content validation fail-fast.
+- **2026-12-31:** Split the oversized `add-vertical-slice` plan into `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, and `add-canvas-ui-and-saves`.
+- **2026-12-31:** Applied architecture critique Round 2 follow-ups: standardized autosave on any valid day-incrementing domain command while playing; corrected charity worked-example math (`$8 + $8` vs `$16`) and strict subadditivity test; clarified storage-unavailable degradation (slot actions require storage; active-session export remains available); split pure tileset constants from Phaser placeholder texture generation; specified exact NPC/flag/stat deltas, `P` and `I`/`Tab` input precedence, `transition` dependencies narrowed to `{ content }`, deterministic Continue tie-breaker and autosave-row actions, combined `InteractionId` uniqueness with deferred `key` item kind, Docker Node version assertion and staged `PreloadScene` assets, and `Math.imul`/`>>> 0` RNG guidance.

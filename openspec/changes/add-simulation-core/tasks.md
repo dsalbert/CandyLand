@@ -1,0 +1,46 @@
+# Tasks
+
+## 1. Core contracts, deterministic foundation, and content validation
+
+- [ ] 1.1 Define branded IDs, typed `GameState` (typed flags/stats, runtime state maps, `RngState`, `PoliceState`), initial state, and invariants; verify with unit tests that new game starts at day 1 08:00 with 30 money, 0 heat/reputation, 10 candies, and no `eventLog` or embedded `schemaVersion`.
+- [ ] 1.2 Add `src/core/ports/SaveStorage.ts`, `Clock.ts`, and `IdGenerator.ts` plus `TransitionDependencies` (`{ content: ContentRegistry }`); keep `Clock`/`IdGenerator` out of `transition` parameters and inject them only into session/save dependencies; verify `npm run typecheck:core` passes and core imports only its own ports (no `@platform`/`@content`).
+- [ ] 1.3 Implement `src/core/rng/seeded-rng.ts` (`mulberry32` + FNV-1a seed hash using `Math.imul(...)` and `>>> 0` for 32-bit multiplication/wrap-around, serializable `{ s: number }` state), deterministic `gameId` derivation, and counter-based encounter IDs; verify repeatability, serialized-state resume, strict RNG isolation for invalid commands, `encounter-1`/`encounter-2` tests, and first-roll values matching documented seeds (`candyland` → `0.155682`, `lucky` → `0.966211`).
+- [ ] 1.4 Implement the action-based time system with configured costs, 1440-minute day rollover, and 24-hour `Day N HH:MM` selector; verify tests for initial time, each action cost, rollover (23:50 + 60 → day 2 00:50), and invalid/frame-sync commands not changing time.
+- [ ] 1.5 Define content schemas, `ContentRegistry`, and validation for districts, NPCs, candy/items, skills, dialogue trees/choices/actions, channels (reserved mode/upkeep/capacity fields), charity, suppliers, and `BalanceConfig`; ensure MVP `ItemKind` is `'candy' | 'consumable'` (no `'key'`), and verify schema tests plus validation failures for duplicates (including a charity/supplier `InteractionId` collision), missing references, dialogue graph/action errors, bribe `heatReduction < 1`, charity minimum violations, and invalid numeric ranges.
+- [ ] 1.6 Add the first content dataset (`sour-strawberry`, downtown district, NPC dialogue with `Sell candy`/`Talk`/`Leave`, street channel, supplier, charity, balance defaults from the architecture table) and `contentVersion`; verify validation passes and initial-state tests use the documented defaults.
+
+## 2. Inventory, supplier restock, and sales
+
+- [ ] 2.1 Implement inventory add/remove/query operations with nonnegative integer quantities and zero-entry cleanup; verify tests for stacking, removal, zero quantities, oversell rejection, and empty-entry removal.
+- [ ] 2.2 Implement `BUY_CANDY_STOCK` with supplier lookup, positive-integer quantity, per-purchase `supplier.maxStock`, affordability (`unitCost * quantity`), `maxInventoryPerItem` cap, money/stock updates, time cost, events, and `flags.metSupplier = true` only on valid purchases; verify sufficient-funds, insufficient-funds, stock-cap, invalid-quantity, no-RNG-draw, event, and `metSupplier` update/unchanged tests.
+- [ ] 2.3 Implement sale preview and formula calculation using exact schema field names (`district.priceMultiplier`, `channel.successBonus`, `npc.preferences.priceMultiplier`, `npc.preferences.trustBonus`, `tagAffinityBonus`, `skillBonus`, `heatPenalty`, `quantityPenalty`); verify integer unit/total prices, minimum price 1, clamping to min/max success, tag affinity match/no-match, skill bonus, heat penalty, and zero default quantity penalty.
+- [ ] 2.4 Implement `SELL_CANDY` as all-or-nothing with exactly one seeded RNG draw, stock/quantity validation, zero-stock rejection, and success/rejection outcomes (inventory, money, integer heat, clock, `stats`, NPC `interactions`/`relationship`, channel `salesCompleted`, `flags.firstSaleCompleted`, events) with `SaleCompleted`/`SaleRejected`; verify tests using seeds `candyland` (success, +1 candy sold, +7 money, +2 heat, relationship +1, `firstSaleCompleted` true) and `lucky` (rejection, +1 heat, no money/stock change, relationship unchanged, interactions +1, `firstSaleCompleted` false).
+- [ ] 2.5 Add economic sanity and invariant tests: unit/total currency remain integers across property cases, low-heat expected sale margin after wholesale cost and charity mitigation is positive, and a restock→sell→mitigate loop is viable; verify the tests pass with documented defaults.
+
+## 3. Risk, police, charity, and reputation
+
+- [ ] 3.1 Implement heat add/reduce/clamp (0..100) and heat label selector (`0–24 Low`, `25–49 Watch`, `50–74 High`, `75–99 Critical`, `100 Bust`); verify boundary, clamp, and label tests.
+- [ ] 3.2 Implement threshold detection for any heat-increasing command (including rejected sales), deterministic encounter creation, `PoliceEncounterStarted`, and status command gating during `policeEncounter`; verify successful-sale, rejected-sale, and generic risk-source threshold tests plus command rejection tests.
+- [ ] 3.3 Implement `OFFER_BRIBE` and `ACCEPT_ARREST`; verify affordability validation (no RNG on unaffordable), success (money deducted, post-bribe heat <= 99, encounter cleared, playing, time advanced), failure (money unchanged, arrested), surrender (no RNG/money change, arrested), and `RESOLVE_POLICE_ENCOUNTER` absence.
+- [ ] 3.4 Implement `canSave(state)` and arrested-state command rejection; verify manual saving is blocked in `policeEncounter`/`arrested`, allowed in `playing`, and arrested domain commands leave state/RNG unchanged.
+- [ ] 3.5 Implement charity donation validation and integer formulas, reputation clamp, `stats.totalDonated`, time cost, events, and split-donation comparison; verify valid donation defaults (25 → money 75, heat 25, reputation 5), invalid amount/matrix, cap at 100, strict split-vs-sum test (`$8 + $8` → heat −16 and reputation +2 vs `$16` → heat −16 and reputation +3, asserting split reputation 2 < combined 3 while heat reduction is equal), and no RNG draw.
+- [ ] 3.6 Wire configured time costs into `SELL_CANDY`, `BUY_CANDY_STOCK`, `DONATE_CHARITY`, `OFFER_BRIBE`, and `REST_OR_ADVANCE_TIME`; verify each valid action advances time and rollover triggers day changes while validation failures do not.
+
+## 4. Save manager, migrations, and import/export
+
+- [ ] 4.1 Define `SaveEnvelope`, `SaveSlotMetadata`, current schema version, serialization helpers, and migration registry; verify round-trip serialization, single schemaVersion on envelope, unknown-version rejection, and a versioned migration test.
+- [ ] 4.2 Implement `InMemorySaveStorage` and `SaveManager` with fixed slots (`slot-1..3`, `autosave`), list/save/load/delete/overwrite, new `saveId` on overwrite, and Continue selection by highest valid `savedAt` with deterministic tie-break `slot-1` > `slot-2` > `slot-3` > `autosave`; verify tests for empty/occupied slots, overwrite, deletion isolation, latest selection ignoring corrupt entries, timestamp tie-breaking, and no-valid-save behavior.
+- [ ] 4.3 Implement per-slot corrupt isolation and typed storage errors (`unavailable`, `quota`, `corrupt`, `io`) with failed-write preservation; verify tests listing a corrupt slot alongside a valid one, reading corrupt data, quota failure leaving existing slot unchanged, unavailable storage error surfacing for slot operations, and active-session export succeeding without storage.
+- [ ] 4.4 Implement JSON export/import validation: schema/migration checks, content-reference validation, target-slot override of `slotId`, preserved `saveId`, rejection of autosave target, no overwrite on invalid input, position out-of-bounds/solid fallback to spawn with notification, unknown-content rejection, and active-session export from in-memory state (no storage read); verify all scenarios with tests including unavailable-storage degraded behavior.
+- [ ] 4.5 Implement automatic save eligibility and trigger contract (any valid domain command that increments `clock.day` while playing writes only `autosave`; no autosave in encounter/arrest) and playtime carry-forward helper (envelope `playtimeMs` plus visible active time); verify with tests including day rollover via a non-rest action (e.g., a sale crossing midnight) and from `REST_OR_ADVANCE_TIME`.
+
+## 5. Deterministic integration and verification
+
+- [ ] 5.1 Add headless integration tests for new game → buy stock → sell → rejected sale → heat threshold → police encounter → successful bribe, failed bribe, and `ACCEPT_ARREST`, plus charity reduction and restock recovery; verify every flow against expected state and events.
+- [ ] 5.2 Add deterministic replay and save-continuation integration tests proving identical seeds/commands produce strict deep-equal `GameState` and `GameEvent[]`, and a loaded save continues the same RNG sequence as an uninterrupted run.
+- [ ] 5.3 Review `docs/architecture.md` defaults/formulas against implementation; update any changed values across docs/specs; run `npm run test`, `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`, `npm run build`, and `npx openspec validate add-simulation-core --strict`, verifying all succeed.
+
+## Workflow follow-up
+
+- Archive this change after review before `add-world-exploration` starts.
+- Keep deterministic fixtures/seeds documented for later QA checklist reuse.

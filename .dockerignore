@@ -1,0 +1,30 @@
+# Dependencies and build output are installed/generated inside the container
+# or bind-mounted during development.
+node_modules/
+dist/
+dist-ssr/
+coverage/
+test-results/
+playwright-report/
+
+# Version control and local agent state
+.git/
+.agents/
+.opencode/
+
+# Logs and caches
+*.log
+npm-debug.log*
+.vite/
+.eslintcache
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Editor/OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

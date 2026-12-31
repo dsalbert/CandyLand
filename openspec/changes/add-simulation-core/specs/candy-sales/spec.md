@@ -1,0 +1,95 @@
+# Spec Delta
+
+## Purpose
+
+Resolve street-candy sales with deterministic, integer, all-or-nothing outcomes, apply the resulting money, stock, heat, time, and statistics, and define zero-stock behavior.
+
+## ADDED Requirements
+
+### Requirement: Validate sale quantity and zero stock
+
+A sale SHALL be rejected without changing state, RNG, NPC runtime state, flags, or statistics when quantity is zero, negative, non-finite, non-integer, exceeds owned stock, or references unknown content. A valid sale offer with zero owned stock MUST be non-confirmable and MUST leave state unchanged.
+
+#### Scenario: Request more candy than owned
+
+- **GIVEN** the player owns one candy
+- **WHEN** the player attempts to sell five candies
+- **THEN** the command is rejected with all state and RNG unchanged
+
+#### Scenario: Zero-stock sale offer
+
+- **GIVEN** the player owns zero candies
+- **WHEN** the player attempts to sell candy
+- **THEN** the offer reports an out-of-stock state, confirmation is unavailable, and no state changes
+
+#### Scenario: Malformed sale quantity
+
+- **GIVEN** the player owns candy
+- **WHEN** the player requests a quantity that is zero, negative, non-integer, or non-finite
+- **THEN** the command is rejected with a readable validation error and all state unchanged
+
+#### Scenario: Validation failure leaves NPC state and flags unchanged
+
+- **GIVEN** the NPC has `interactions` 0 and `relationship` 0 and `flags.firstSaleCompleted` is false
+- **WHEN** a sale fails validation because of invalid quantity or unknown IDs
+- **THEN** `npc.interactions` and `npc.relationship` remain 0, `flags.firstSaleCompleted` remains false, and statistics are unchanged
+
+### Requirement: Compute integer sale price and success chance
+
+Sale preview and resolution SHALL compute `unitPrice = max(1, round(basePrice * district.priceMultiplier * channel.priceMultiplier * npc.preferences.priceMultiplier))` and `totalProceeds = unitPrice * quantity`. `successChance` MUST be clamped using base success, NPC trust, district demand, channel success, tag affinity, skill bonus, heat penalty, and quantity penalty; all currency MUST be integers.
+
+#### Scenario: Compute an integer price and total
+
+- **GIVEN** a candy with base price 7 and multipliers of 1.0 for a quantity of 3
+- **WHEN** the sale preview is computed
+- **THEN** the unit price is 7 and the total proceeds are 21
+
+#### Scenario: Round fractional prices and enforce minimum
+
+- **GIVEN** multipliers produce a fractional result below 1 or between whole dollars
+- **WHEN** the sale preview is computed
+- **THEN** the unit price is rounded to a whole dollar and is never less than 1
+
+#### Scenario: Clamp success chance
+
+- **GIVEN** modifiers that would push success chance above its maximum or below its minimum
+- **WHEN** the sale preview is computed
+- **THEN** success chance is clamped to the configured minimum and maximum bounds
+
+#### Scenario: Apply tag affinity bonus
+
+- **GIVEN** a candy whose tags match the NPC's preferred candy tags
+- **WHEN** success chance is computed
+- **THEN** the configured tag affinity bonus is included; a non-matching candy receives no bonus
+
+### Requirement: Complete a successful sale
+
+A valid sale SHALL resolve as all-or-nothing using exactly one seeded RNG draw and MUST increment `npc.interactions` by 1 on every valid attempt. On success it MUST remove candy, add integer proceeds to money, add risk to heat (clamped, possibly triggering police), raise `npc.relationship` by 1 (clamped `0..100`), update sale statistics and channel sales count, set `flags.firstSaleCompleted`, advance time, and emit `SaleCompleted`.
+
+#### Scenario: Successful one-candy sale
+
+- **GIVEN** default content, heat 0, one candy owned, seed `candyland`, and an NPC with `interactions` 0 and `relationship` 0
+- **WHEN** the player sells one candy
+- **THEN** inventory decreases by 1, money increases by 7, heat increases by 2, time advances by 10 minutes, `npc.interactions` becomes 1, `npc.relationship` becomes 1, `stats.salesCompleted` becomes 1, `stats.totalEarned` increases by 7, the street channel's `salesCompleted` becomes 1, `flags.firstSaleCompleted` becomes true, and `SaleCompleted` is emitted
+
+#### Scenario: Bulk sale uses one draw
+
+- **GIVEN** default content, heat 0, ten candies owned, and a seed whose first roll succeeds
+- **WHEN** the player sells all ten candies
+- **THEN** inventory decreases by 10, money increases by 70, heat increases by 11, exactly one RNG draw is consumed, and time advances by 10 minutes
+
+### Requirement: Resolve a rejected sale
+
+When the seeded roll fails, the sale SHALL NOT remove candy or add money, MUST apply rejection risk computed with `rejectedSaleRiskMultiplier`, leave `npc.relationship` and `flags.firstSaleCompleted` unchanged while incrementing `npc.interactions` by 1, increment `stats.salesRejected`, advance time, and emit `SaleRejected` with a notification. Rejection risk MUST also be able to trigger a police encounter at the heat threshold.
+
+#### Scenario: Rejected offer keeps stock and money
+
+- **GIVEN** default content, heat 0, one candy owned, seed `lucky`, an NPC with `interactions` 0 and `relationship` 0, and `flags.firstSaleCompleted` false
+- **WHEN** the player sells one candy
+- **THEN** inventory and money remain unchanged, heat increases by 1, time advances by 10 minutes, `npc.interactions` becomes 1, `npc.relationship` remains 0, `stats.salesRejected` becomes 1, `flags.firstSaleCompleted` remains false, and `SaleRejected` is emitted
+
+#### Scenario: Rejection triggers police at threshold
+
+- **GIVEN** the player's heat is 99 and a rejected sale adds at least 1 heat
+- **WHEN** the sale resolves as rejected
+- **THEN** heat becomes 100 and the game enters the police encounter state

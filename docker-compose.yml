@@ -1,0 +1,67 @@
+services:
+  opencode:
+    build:
+      context: ${OPENCODE_BUILD_CONTEXT:-.}
+      dockerfile: ${OPENCODE_DOCKERFILE:-Dockerfile}
+      args:
+        OPENCODE_BASE_IMAGE: ${OPENCODE_BASE_IMAGE:-local/opencode-base:latest}
+    image: ${OPENCODE_IMAGE:-local/opencode-candyland:latest}
+    container_name: ${OPENCODE_CONTAINER_NAME:-opencode-candyland}
+    working_dir: /workspace
+
+    environment:
+      XDG_CONFIG_HOME: /home/node/.config
+      TMPDIR: /tmp/bun-tmp
+      NODE_ENV: development
+      # Keep npm writes on the writable tmpfs/cache mount; the default
+      # /home/node/.npm path is on the read-only container root.
+      NPM_CONFIG_CACHE: /home/node/.cache/npm
+      NPM_CONFIG_LOGS_DIR: /home/node/.cache/npm-logs
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+
+    # Vite dev server (5173) and production preview server (4173).
+    # Inside the container Vite/preview must bind 0.0.0.0 (see package.json
+    # scripts). Bound to loopback on the host by default; set
+    # OPENCODE_DEV_BIND=0.0.0.0 to expose the dev server to the local network.
+    ports:
+      - "${OPENCODE_DEV_BIND:-127.0.0.1}:${OPENCODE_DEV_PORT:-5173}:5173"
+      - "${OPENCODE_DEV_BIND:-127.0.0.1}:${OPENCODE_PREVIEW_PORT:-4173}:4173"
+
+    read_only: true
+    init: true
+    stdin_open: true
+    tty: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /tmp/bun-tmp:rw,exec,nosuid,size=256m,uid=1000,gid=1000
+      # Keep cache executable: browsers/tools may execute downloaded binaries
+      # (for example Playwright browsers) from cache paths.
+      - /home/node/.cache:rw,exec,nosuid,size=256m,uid=1000,gid=1000
+    volumes:
+      - type: bind
+        source: ${OPENCODE_WORKSPACE_DIR:-.}
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OPENCODE_CONFIG_DIR:-../configuration}
+        target: /home/node/.config/opencode
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${OPENCODE_LOCAL_DIR:-../local}
+        target: /home/node/.local
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${OPENCODE_STATE_DIR:-../local/state}
+        target: /home/node/.local/state
+        bind:
+          create_host_path: true

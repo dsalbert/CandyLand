@@ -1,0 +1,12 @@
+{
+  "name": "candyland",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CandyLand — a browser-playable 16-bit style city sales and risk RPG.",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "^2.5.0"
+  }
+}
