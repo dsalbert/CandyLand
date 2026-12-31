@@ -71,7 +71,7 @@ describe('city districts travel integration', () => {
     expect(facing.error).toBeUndefined();
     const saved = await session.save('slot-1');
     expect(saved.envelope.state.player.districtId).toBe('uptown');
-    expect(saved.envelope.schemaVersion).toBe(2);
+    expect(saved.envelope.schemaVersion).toBe(3);
     const slots = await session.listSlots();
     expect(slots.find((slot) => slot.slotId === 'slot-1')).toMatchObject({
       exists: true,

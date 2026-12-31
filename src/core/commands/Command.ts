@@ -43,6 +43,18 @@ export interface TravelToDistrictCommand {
   districtId: DistrictId;
 }
 
+export interface UnlockChannelCommand {
+  type: 'UNLOCK_CHANNEL';
+  channelId: ChannelId;
+}
+
+export interface RunPassiveSaleCommand {
+  type: 'RUN_PASSIVE_SALE';
+  channelId: ChannelId;
+  candyId: ItemId;
+  quantity: number;
+}
+
 export interface SyncPlayerTransformCommand {
   type: 'SYNC_PLAYER_TRANSFORM';
   x: number;
@@ -63,7 +75,9 @@ export type DomainCommand =
   | OfferBribeCommand
   | AcceptArrestCommand
   | RestOrAdvanceTimeCommand
-  | TravelToDistrictCommand;
+  | TravelToDistrictCommand
+  | UnlockChannelCommand
+  | RunPassiveSaleCommand;
 
 export type FrameSyncCommand = SyncPlayerTransformCommand | SetPlayerFacingCommand;
 
@@ -78,7 +92,8 @@ export type TimeCostCommandType =
   | 'DONATE_CHARITY'
   | 'OFFER_BRIBE'
   | 'REST_OR_ADVANCE_TIME'
-  | 'TRAVEL_TO_DISTRICT';
+  | 'TRAVEL_TO_DISTRICT'
+  | 'RUN_PASSIVE_SALE';
 
 export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'SELL_CANDY',
@@ -89,6 +104,8 @@ export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'ACCEPT_ARREST',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
+  'UNLOCK_CHANNEL',
+  'RUN_PASSIVE_SALE',
 ];
 
 export const FRAME_SYNC_COMMAND_TYPES: readonly FrameSyncCommand['type'][] = [

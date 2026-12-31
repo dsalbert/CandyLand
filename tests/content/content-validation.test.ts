@@ -30,10 +30,10 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
-    expect(CONTENT_VERSION).toBe('1.2.0');
+    expect(CONTENT_VERSION).toBe('1.3.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
-    expect(registry.version).toBe('1.2.0');
+    expect(registry.version).toBe('1.3.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
@@ -105,6 +105,36 @@ describe('content dataset and registry', () => {
       riskMultiplier: 1,
       successBonus: 0,
     });
+    expect(registry.listChannels().map((channel) => channel.id)).toEqual([
+      'street',
+      'internet',
+      'home',
+      'car',
+    ]);
+    expect(registry.getChannel(channelId('internet'))).toMatchObject({
+      mode: 'passive',
+      unlockedByDefault: false,
+      unlockRequirements: [{ type: 'money', amount: 80 }],
+      priceMultiplier: 0.9,
+      riskMultiplier: 0.5,
+      successBonus: 0.1,
+    });
+    expect(registry.getChannel(channelId('home'))).toMatchObject({
+      mode: 'passive',
+      unlockedByDefault: false,
+      unlockRequirements: [{ type: 'money', amount: 120 }],
+      upkeepCostPerDay: 10,
+      capacityBonus: 10,
+    });
+    expect(registry.getChannel(channelId('car'))).toMatchObject({
+      mode: 'passive',
+      unlockedByDefault: false,
+      unlockRequirements: [{ type: 'money', amount: 200 }],
+      priceMultiplier: 1.1,
+      riskMultiplier: 0.75,
+      upkeepCostPerDay: 5,
+      capacityBonus: 20,
+    });
     const tree = registry.getDialogueTree(registry.getNpc(npcId('mara')).dialogueTreeId);
     const labels = tree.nodes[tree.startNodeId]!.choices!.map((choice) => choice.label);
     expect(labels).toEqual(expect.arrayContaining(['Sell candy', 'Talk', 'Leave']));
@@ -125,6 +155,7 @@ describe('content dataset and registry', () => {
       baseTransactionRisk: 1,
       rejectedSaleRiskMultiplier: 0.5,
       travelTimeCostMinutes: 30,
+      passiveSaleTimeCostMinutes: 20,
       xpPerSuccessfulSale: 20,
       xpPerLevel: 100,
       learnSkillTimeCostMinutes: 15,
@@ -422,6 +453,43 @@ describe('balance, numeric ranges, and initial state validation', () => {
       { type: 'skill', skillId: 'cold-reader' as never, rank: 3 },
     ];
     expect(validateContent(validUnlock)).toEqual([]);
+  });
+
+  it('validates passive channel configuration and passive order time', () => {
+    const lockedWithoutRequirements = cloneDataset();
+    lockedWithoutRequirements.channels[1]!.unlockRequirements = [];
+    expectIssue(
+      lockedWithoutRequirements,
+      /Locked channels must declare at least one unlock requirement/,
+    );
+
+    const activeUpkeep = cloneDataset();
+    activeUpkeep.channels[0]!.upkeepCostPerDay = 5;
+    expectIssue(activeUpkeep, /Active channels must not declare upkeepCostPerDay/);
+
+    const activeCapacity = cloneDataset();
+    activeCapacity.channels[0]!.capacityBonus = 5;
+    expectIssue(activeCapacity, /Active channels must not declare capacityBonus/);
+
+    const negativeUpkeep = cloneDataset();
+    negativeUpkeep.channels[2]!.upkeepCostPerDay = -1;
+    expectIssue(negativeUpkeep, /upkeepCostPerDay/);
+
+    const fractionalCapacity = cloneDataset();
+    fractionalCapacity.channels[2]!.capacityBonus = 1.5;
+    expectIssue(fractionalCapacity, /capacityBonus.*integer/);
+
+    const negativePassiveTime = cloneDataset();
+    negativePassiveTime.balance.passiveSaleTimeCostMinutes = -1;
+    expectIssue(negativePassiveTime, /passiveSaleTimeCostMinutes/);
+
+    const fractionalPassiveTime = cloneDataset();
+    fractionalPassiveTime.balance.passiveSaleTimeCostMinutes = 1.5;
+    expectIssue(fractionalPassiveTime, /passiveSaleTimeCostMinutes.*integer/);
+
+    const zeroPassiveTime = cloneDataset();
+    zeroPassiveTime.balance.passiveSaleTimeCostMinutes = 0;
+    expect(validateContent(zeroPassiveTime)).toEqual([]);
   });
 
   it('validates progression balance settings and accepts allowed zero values', () => {

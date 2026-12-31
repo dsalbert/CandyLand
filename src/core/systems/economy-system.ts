@@ -31,6 +31,24 @@ export interface SalePreview {
   rejectedRiskAdded: number;
 }
 
+export interface PassiveSaleInput {
+  candyId: ItemId;
+  channelId: ChannelId;
+  quantity: number;
+}
+
+export interface PassiveSalePreview {
+  unitPrice: number;
+  totalProceeds: number;
+  successChance: number;
+  skillBonus: number;
+  heatPenalty: number;
+  quantityPenalty: number;
+  perUnitRisk: number;
+  successRiskAdded: number;
+  rejectedRiskAdded: number;
+}
+
 export interface SaleOffer {
   candyId: ItemId;
   channelId: ChannelId;
@@ -170,6 +188,73 @@ export function computeSalePreview(
     totalProceeds,
     successChance,
     tagAffinityBonus,
+    skillBonus,
+    heatPenalty,
+    quantityPenalty,
+    perUnitRisk,
+    successRiskAdded: calculateRiskAdded(
+      balance.baseTransactionRisk,
+      perUnitRisk,
+      input.quantity,
+      1,
+    ),
+    rejectedRiskAdded: calculateRiskAdded(
+      balance.baseTransactionRisk,
+      perUnitRisk,
+      input.quantity,
+      balance.rejectedSaleRiskMultiplier,
+    ),
+  };
+}
+
+export function calculatePassiveUnitPrice(
+  candy: Pick<CandyDefinition, 'basePrice'>,
+  district: Pick<DistrictDefinition, 'priceMultiplier'>,
+  channel: Pick<SalesChannelDefinition, 'priceMultiplier'>,
+): number {
+  const raw =
+    candy.basePrice * district.priceMultiplier * channel.priceMultiplier;
+  return Math.max(1, Math.round(raw));
+}
+
+export function computePassiveSalePreview(
+  state: Pick<GameState, 'heat' | 'player'>,
+  input: PassiveSaleInput,
+  content: ContentRegistry,
+): PassiveSalePreview {
+  if (
+    !Number.isFinite(input.quantity) ||
+    !Number.isInteger(input.quantity) ||
+    input.quantity <= 0
+  ) {
+    throw new RangeError('Sale quantity must be a positive integer.');
+  }
+  const candy = content.getCandy(input.candyId);
+  const district = content.getDistrict(state.player.districtId);
+  const channel = content.getChannel(input.channelId);
+  const balance = content.balance;
+  const unitPrice = calculatePassiveUnitPrice(candy, district, channel);
+  const totalProceeds = calculateTotalProceeds(unitPrice, input.quantity);
+  const skillBonus = calculateSkillBonus(state, content);
+  const heatPenalty = state.heat * balance.heatPenaltyPerHeatPoint;
+  const quantityPenalty =
+    Math.max(0, input.quantity - 1) * balance.quantityPenaltyPerUnit;
+  const rawSuccess =
+    balance.baseSaleSuccess +
+    district.demandBonus +
+    channel.successBonus +
+    skillBonus -
+    heatPenalty -
+    quantityPenalty;
+  const successChance = Math.min(
+    balance.maxSuccessChance,
+    Math.max(balance.minSuccessChance, rawSuccess),
+  );
+  const perUnitRisk = calculatePerUnitRisk(candy, channel, district);
+  return {
+    unitPrice,
+    totalProceeds,
+    successChance,
     skillBonus,
     heatPenalty,
     quantityPenalty,

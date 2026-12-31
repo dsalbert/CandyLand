@@ -100,15 +100,15 @@ export type UnlockRequirement =
 export interface SalesChannelDefinition {
   id: ChannelId;
   name: string;
-  /** Reserved channel shape from NOTES.md. MVP implements only 'active'. */
   mode: 'active' | 'passive';
   unlockedByDefault: boolean;
   unlockRequirements?: UnlockRequirement[];
   priceMultiplier: number;
   riskMultiplier: number;
   successBonus: number;
-  /** Reserved for future home/internet channels; not used in MVP. */
+  /** Daily maintenance charged when the clock rolls over while playing. */
   upkeepCostPerDay?: number;
+  /** Extra per-item inventory capacity granted while the channel is unlocked. */
   capacityBonus?: number;
 }
 
@@ -142,6 +142,7 @@ export interface BalanceConfig {
   bribeTimeCostMinutes: number;
   restTimeCostMinutes: number;
   travelTimeCostMinutes: number;
+  passiveSaleTimeCostMinutes: number;
   xpPerSuccessfulSale: number;
   xpPerLevel: number;
   learnSkillTimeCostMinutes: number;

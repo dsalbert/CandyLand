@@ -345,6 +345,7 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
   checkNumberRange(balance.bribeTimeCostMinutes, 'balance.bribeTimeCostMinutes', 'bribeTimeCostMinutes', 0, undefined, true, push);
   checkNumberRange(balance.restTimeCostMinutes, 'balance.restTimeCostMinutes', 'restTimeCostMinutes', 1, undefined, true, push);
   checkNumberRange(balance.travelTimeCostMinutes, 'balance.travelTimeCostMinutes', 'travelTimeCostMinutes', 0, undefined, true, push);
+  checkNumberRange(balance.passiveSaleTimeCostMinutes, 'balance.passiveSaleTimeCostMinutes', 'passiveSaleTimeCostMinutes', 0, undefined, true, push);
   checkNumberRange(balance.xpPerSuccessfulSale, 'balance.xpPerSuccessfulSale', 'xpPerSuccessfulSale', 0, undefined, true, push);
   checkNumberRange(balance.xpPerLevel, 'balance.xpPerLevel', 'xpPerLevel', 1, undefined, true, push);
   checkNumberRange(balance.learnSkillTimeCostMinutes, 'balance.learnSkillTimeCostMinutes', 'learnSkillTimeCostMinutes', 0, undefined, true, push);
@@ -527,6 +528,20 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
     }
     if (channel.capacityBonus !== undefined) {
       checkNumberRange(channel.capacityBonus, `${path}.capacityBonus`, 'Channel capacityBonus', 0, undefined, true, push);
+    }
+    if (channel.mode === 'active') {
+      if (channel.upkeepCostPerDay !== undefined) {
+        push(`${path}.upkeepCostPerDay`, 'Active channels must not declare upkeepCostPerDay.');
+      }
+      if (channel.capacityBonus !== undefined) {
+        push(`${path}.capacityBonus`, 'Active channels must not declare capacityBonus.');
+      }
+    }
+    if (
+      channel.unlockedByDefault === false &&
+      (!Array.isArray(channel.unlockRequirements) || channel.unlockRequirements.length === 0)
+    ) {
+      push(`${path}.unlockRequirements`, 'Locked channels must declare at least one unlock requirement.');
     }
     if (channel.unlockRequirements !== undefined) {
       if (!Array.isArray(channel.unlockRequirements)) {

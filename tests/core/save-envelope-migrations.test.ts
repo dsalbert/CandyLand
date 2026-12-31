@@ -8,6 +8,7 @@ import {
   defaultMigrationRegistry,
   districtId,
   migrateV1ToV2,
+  migrateV2ToV3,
   npcId,
   parseEnvelope,
   parseEnvelopeBeforeMigration,
@@ -39,8 +40,8 @@ describe('save envelope serialization', () => {
     const parsed = parseEnvelope(json);
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
-    expect(CURRENT_SCHEMA_VERSION).toBe(2);
-    expect(CONTENT_VERSION).toBe('1.2.0');
+    expect(CURRENT_SCHEMA_VERSION).toBe(3);
+    expect(CONTENT_VERSION).toBe('1.3.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');
@@ -170,10 +171,12 @@ describe('save migrations', () => {
       },
     }));
     registry.register(1, migrateV1ToV2);
+    registry.register(2, migrateV2ToV3);
     expect(registry.has(0)).toBe(true);
     expect(registry.has(1)).toBe(true);
+    expect(registry.has(2)).toBe(true);
     const migrated = registry.migrate(v0, { content }) as unknown as typeof current;
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(migrated.state).toEqual(state);
     expect((v0 as { schemaVersion: number }).schemaVersion).toBe(0);
@@ -201,7 +204,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = freshDefault.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.contentVersion).toBe('1.0.0');
     const migratedState = migrated.state as GameState;
     expect(migratedState.money).toBe(77);
@@ -217,9 +220,66 @@ describe('save migrations', () => {
       unlocked: true,
       salesCompleted: 0,
     });
+    expect(migratedState.channels[channelId('internet')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
+    expect(migratedState.channels[channelId('home')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
+    expect(migratedState.channels[channelId('car')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
     expect(validateGameState(migratedState, content)).toEqual([]);
     expect(legacy).toEqual(original);
     expect(() => migrateV1ToV2(legacy)).toThrow(/requires an active content registry/);
+  });
+
+  it('migrates a schema v2 save to v3 with passive channel backfill', () => {
+    const content = createTestRegistry();
+    const state = createTestState('v2-to-v3', content);
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+    const channels = legacyState.channels as Record<string, unknown>;
+    delete channels.internet;
+    delete channels.home;
+    delete channels.car;
+    channels.street = { unlocked: true, salesCompleted: 4 };
+    legacyState.money = 123;
+    legacyState.rng = { s: 987654 };
+    const legacy = {
+      ...makeEnvelope(state, { contentVersion: '1.2.0' }),
+      schemaVersion: 2,
+      state: legacyState,
+    } as unknown as RawSaveEnvelope;
+    const original = JSON.parse(JSON.stringify(legacy));
+
+    expect(() => migrateV2ToV3(legacy)).toThrow(/requires an active content registry/);
+    const migrated = defaultMigrationRegistry.migrate(legacy, { content });
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.contentVersion).toBe('1.2.0');
+    const migratedState = migrated.state as GameState;
+    expect(migratedState.money).toBe(123);
+    expect(migratedState.rng).toEqual({ s: 987654 });
+    expect(migratedState.channels[channelId('street')]).toEqual({
+      unlocked: true,
+      salesCompleted: 4,
+    });
+    expect(migratedState.channels[channelId('internet')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
+    expect(migratedState.channels[channelId('home')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
+    expect(migratedState.channels[channelId('car')]).toEqual({
+      unlocked: false,
+      salesCompleted: 0,
+    });
+    expect(validateGameState(migratedState, content)).toEqual([]);
+    expect(legacy).toEqual(original);
   });
 
   it('preserves unknown runtime entries so post-migration validation rejects them', () => {
@@ -241,6 +301,24 @@ describe('save migrations', () => {
     });
     expect(validateGameState(migrated.state as GameState, content).join('\n')).toMatch(
       /unknown district 'ghost'/,
+    );
+
+    const unknownChannelState = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+    (unknownChannelState.channels as Record<string, unknown>).ghost = {
+      unlocked: true,
+      salesCompleted: 0,
+    };
+    const unknownChannel = {
+      ...makeEnvelope(state),
+      schemaVersion: 2,
+      state: unknownChannelState,
+    } as unknown as RawSaveEnvelope;
+    const migratedUnknown = defaultMigrationRegistry.migrate(unknownChannel, { content });
+    expect(
+      (migratedUnknown.state as { channels: Record<string, unknown> }).channels.ghost,
+    ).toEqual({ unlocked: true, salesCompleted: 0 });
+    expect(validateGameState(migratedUnknown.state as GameState, content).join('\n')).toMatch(
+      /unknown channel 'ghost'/,
     );
   });
 

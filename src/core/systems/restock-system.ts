@@ -14,6 +14,7 @@ import {
   addInventoryItem,
   getInventoryQuantity,
 } from '@core/systems/inventory-system';
+import { getInventoryCapacity } from '@core/systems/channel-system';
 import { makeMoneyChangedEvent } from '@core/systems/police-system';
 import {
   advanceStateClock,
@@ -78,11 +79,12 @@ export function buyCandyStockHandler(
     );
   }
   const owned = getInventoryQuantity(state.inventory, supplier.candyId);
-  if (owned + command.quantity > balance.maxInventoryPerItem) {
+  const capacity = getInventoryCapacity(state, content);
+  if (owned + command.quantity > capacity) {
     return commandError(
       state,
       'EXCEEDS_STOCK_CAP',
-      `Cannot hold more than ${balance.maxInventoryPerItem} of '${supplier.candyId}'.`,
+      `Cannot hold more than ${capacity} of '${supplier.candyId}'.`,
     );
   }
 
