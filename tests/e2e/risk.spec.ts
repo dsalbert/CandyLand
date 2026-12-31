@@ -2,12 +2,14 @@ import {
   SEED_BRIBE_FAIL,
   SEED_BRIBE_SUCCESS,
   SEED_SUCCESS,
-  clickCanvas,
   clickSaveLoadButton,
   clickSaveSlotRow,
   clickTitleButton,
   expect,
+  hasDisabledControl,
+  hasEnabledControl,
   openMaraSale,
+  pressKeys,
   readState,
   seedFixtureFromNewGame,
   snapshot,
@@ -26,7 +28,7 @@ async function loadRiskFixture(
   await seedFixtureFromNewGame(page, seed, (state) => {
     state.heat = 99;
     state.money = money;
-    state.inventory = { 'sour-strawberry': 2 };
+    state.inventory = { 'sour-strawberry': 4 };
   });
   await waitForUiText(page, 'Continue: Slot 1');
   await clickTitleButton(page, 'continue');
@@ -55,6 +57,17 @@ async function reachPoliceEncounter(page: Parameters<typeof seedFixtureFromNewGa
   return state;
 }
 
+function expectOrderedEvents(types: string[], expected: string[]): void {
+  let previousIndex = -1;
+  for (const type of expected) {
+    const index = types.indexOf(type, previousIndex + 1);
+    expect(index, `${type} should appear after ${expected[Math.max(0, expected.indexOf(type) - 1)]}`).toBeGreaterThan(
+      previousIndex,
+    );
+    previousIndex = index;
+  }
+}
+
 test.describe('police threshold and resolution flows', () => {
   test('successful bribe resolves encounter; Escape and P do not dismiss it', async ({ page }) => {
     await loadRiskFixture(page, SEED_BRIBE_SUCCESS, 30);
@@ -74,7 +87,7 @@ test.describe('police threshold and resolution flows', () => {
     expect((await snapshot(page)).uiText).not.toContain('Paused');
     expect(await readState(page)).toEqual(encounter);
 
-    await page.keyboard.press('KeyP');
+    await pressKeys(page, ['KeyP']);
     await page.waitForTimeout(120);
     expect((await snapshot(page)).uiText).toContain('Police Encounter');
     expect(await readState(page)).toEqual(encounter);
@@ -98,37 +111,63 @@ test.describe('police threshold and resolution flows', () => {
     await waitForUiText(page, 'Heat 40 Watch');
   });
 
-  test('failed bribe arrests, blocks Escape, and Load Game recovers', async ({ page }) => {
+  test('failed encounter bribe books jail with confiscation, blocks Escape, and Load Game recovers', async ({
+    page,
+  }) => {
     await loadRiskFixture(page, SEED_BRIBE_FAIL, 30);
     const encounter = await reachPoliceEncounter(page);
     expect(encounter.money).toBe(37);
 
     await page.keyboard.press('Enter');
-    await waitForUiText(page, 'Arrested');
-    const arrested = await waitForState(
+    await waitForUiText(page, 'Pay Bail');
+    const jailed = await waitForState(
       page,
-      (state) => state.status === 'arrested',
-      'failed bribe should arrest the player',
+      (state) => state.status === 'jailed',
+      'failed encounter bribe should book jail',
     );
-    expect(arrested.money).toBe(37);
-    expect(arrested.heat).toBe(100);
-    expect(arrested.police.encounterId).toBeUndefined();
-    expect(arrested.stats.bribesAttempted).toBe(1);
-    expect(arrested.clock).toEqual({ day: 1, minutes: 495 });
-    const arrestUi = (await snapshot(page)).uiText;
-    expect(arrestUi).toContain('This run is over.');
-    expect(arrestUi).toContain('Load Game');
-    expect(arrestUi).toContain('New Game');
-    const events = (await snapshot(page)).events.map((event) => event.type);
-    expect(events).toContain('BribeRejected');
-    expect(events).toContain('PlayerArrested');
+    expect(jailed.money).toBe(28);
+    expect(jailed.heat).toBe(25);
+    expect(jailed.inventory).toEqual({ 'sour-strawberry': 2 });
+    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(jailed.police.encounterId).toBeUndefined();
+    expect(jailed.stats.bribesAttempted).toBe(1);
+    expect(jailed.clock).toEqual({ day: 1, minutes: 495 });
+    expect(jailed.rng).not.toEqual(encounter.rng);
+
+    const jailSnap = await snapshot(page);
+    const jailUi = jailSnap.uiText;
+    expect(jailUi).toContain('Pay Bail');
+    expect(jailUi).toContain('Serve Time');
+    expect(jailUi).toContain('Load Game');
+    expect(jailUi).toContain('New Game');
+    expect(jailUi).toContain('$100');
+    expect(jailUi).toContain('Day 2');
+    expect(hasDisabledControl(jailSnap, /pay.?bail/i)).toBe(true);
+    expect(hasEnabledControl(jailSnap, /serve.?time/i)).toBe(true);
+    const events = jailSnap.events.map((event) => event.type);
+    expectOrderedEvents(events, [
+      'BribeRejected',
+      'PlayerArrested',
+      'JailBooked',
+      'MoneyChanged',
+      'InventoryChanged',
+      'HeatChanged',
+      'ClockAdvanced',
+    ]);
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(180);
-    expect((await snapshot(page)).uiText).toContain('Arrested');
-    expect(await readState(page)).toEqual(arrested);
+    expect((await snapshot(page)).uiText).toContain('Pay Bail');
+    expect(await readState(page)).toEqual(jailed);
 
-    await clickCanvas(page, 181, 220);
+    await pressKeys(page, ['KeyP', 'KeyI', 'Tab']);
+    expect((await snapshot(page)).uiText).toContain('Pay Bail');
+    expect((await snapshot(page)).uiText).not.toContain('Inventory');
+    expect(await readState(page)).toEqual(jailed);
+
+    // With Pay Bail unaffordable, focus starts on Serve Time; move down to Load Game.
+    await pressKeys(page, ['ArrowDown']);
+    await page.keyboard.press('Enter');
     await waitForUiText(page, 'Save / Load');
     await clickSaveSlotRow(page, 0);
     await clickSaveLoadButton(page, 'load');
@@ -140,12 +179,13 @@ test.describe('police threshold and resolution flows', () => {
       'Load Game should restore the pre-sale save',
     );
     expect(restored.money).toBe(30);
+    expect(restored.jail).toBeUndefined();
     expect(restored.clock).toEqual({ day: 1, minutes: 480 });
-    expect(restored.inventory).toEqual({ 'sour-strawberry': 2 });
-    expect((await snapshot(page)).uiText).not.toContain('Arrested');
+    expect(restored.inventory).toEqual({ 'sour-strawberry': 4 });
+    await waitForUiTextAbsent(page, 'Pay Bail');
   });
 
-  test('insufficient funds disables bribe; Accept Arrest preserves money/RNG and New Game recovers', async ({
+  test('insufficient funds disables bribe; Accept Arrest books jail with confiscation and New Game recovers', async ({
     page,
   }) => {
     await loadRiskFixture(page, SEED_SUCCESS, 10);
@@ -154,6 +194,7 @@ test.describe('police threshold and resolution flows', () => {
     const policeUi = (await snapshot(page)).uiText;
     expect(policeUi).toContain('Money: $17');
     expect(policeUi).toContain('Bribe unavailable: need $25, have $17.');
+    expect(hasDisabledControl(await snapshot(page), /police-bribe/i)).toBe(true);
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(160);
@@ -161,29 +202,43 @@ test.describe('police threshold and resolution flows', () => {
 
     const beforeArrest = await readState(page);
     await page.keyboard.press('Enter');
-    await waitForUiText(page, 'Arrested');
-    const arrested = await waitForState(
+    await waitForUiText(page, 'Pay Bail');
+    const jailed = await waitForState(
       page,
-      (state) => state.status === 'arrested',
-      'Accept Arrest should transition to arrested',
+      (state) => state.status === 'jailed',
+      'Accept Arrest should book jail',
     );
-    expect(arrested.money).toBe(beforeArrest.money);
-    expect(arrested.heat).toBe(100);
-    expect(arrested.rng).toEqual(beforeArrest.rng);
-    expect(arrested.clock).toEqual(beforeArrest.clock);
-    expect(arrested.stats.bribesAttempted).toBe(0);
-    expect(arrested.police.encounterId).toBeUndefined();
+    expect(jailed.money).toBe(13);
+    expect(jailed.heat).toBe(25);
+    expect(jailed.inventory).toEqual({ 'sour-strawberry': 2 });
+    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(jailed.police.encounterId).toBeUndefined();
+    expect(jailed.rng).toEqual(beforeArrest.rng);
+    expect(jailed.clock).toEqual(beforeArrest.clock);
+    expect(jailed.stats.bribesAttempted).toBe(0);
+    const jailSnap = await snapshot(page);
+    expect(jailSnap.uiText).toContain('Pay Bail');
+    expect(jailSnap.uiText).toContain('Serve Time');
+    expect(hasDisabledControl(jailSnap, /pay.?bail/i)).toBe(true);
+    expect(hasEnabledControl(jailSnap, /serve.?time/i)).toBe(true);
+    const events = jailSnap.events.map((event) => event.type);
+    expect(events).toContain('PlayerArrested');
+    expect(events).toContain('JailBooked');
+    expect(events).not.toContain('BribeRejected');
 
-    await clickCanvas(page, 387, 220);
+    // With Pay Bail unaffordable, focus starts on Serve Time; move to Load Game then New Game.
+    await pressKeys(page, ['ArrowDown', 'ArrowDown']);
+    await page.keyboard.press('Enter');
     const restarted = await waitForState(
       page,
       (state) => state.status === 'playing' && state.money === 30 && state.heat === 0,
-      'New Game from arrest should restart in a playable state',
+      'New Game from jail should restart in a playable state',
     );
+    expect(restarted.jail).toBeUndefined();
     expect(restarted.clock).toEqual({ day: 1, minutes: 480 });
     expect(restarted.player.districtId).toBe('downtown');
     expect(restarted.inventory).toEqual({ 'sour-strawberry': 10 });
-    await waitForUiTextAbsent(page, 'Arrested');
+    await waitForUiTextAbsent(page, 'Pay Bail');
     await waitForUiText(page, 'Day 1 08:00');
   });
 });
