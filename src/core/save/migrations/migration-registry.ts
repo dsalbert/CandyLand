@@ -81,6 +81,46 @@ export function migrateV1ToV2(
   };
 }
 
+/**
+ * Schema 2 -> 3: backfill runtime channel entries introduced by the passive
+ * channel content expansion. Existing entries, progress, RNG, and metadata are
+ * preserved; unknown entries remain for post-migration validation.
+ */
+export function migrateV2ToV3(
+  envelope: RawSaveEnvelope,
+  context?: MigrationContext,
+): RawSaveEnvelope {
+  if (!context?.content) {
+    throw new SaveError(
+      'migration-missing',
+      'Schema migration 2 -> 3 requires an active content registry.',
+    );
+  }
+  const content = context.content;
+  const state = isRecord(envelope.state) ? { ...envelope.state } : envelope.state;
+
+  if (isRecord(state)) {
+    const channels = cloneRecordMap(state.channels);
+    if (channels) {
+      for (const channel of content.listChannels()) {
+        if (!Object.prototype.hasOwnProperty.call(channels, channel.id)) {
+          channels[channel.id] = {
+            unlocked: channel.unlockedByDefault,
+            salesCompleted: 0,
+          };
+        }
+      }
+      state.channels = channels;
+    }
+  }
+
+  return {
+    ...envelope,
+    schemaVersion: 3,
+    state,
+  };
+}
+
 export class MigrationRegistry {
   private readonly migrations = new Map<number, EnvelopeMigration>();
 
@@ -146,6 +186,7 @@ function cloneRawEnvelope<TEnvelope extends RawSaveEnvelope>(envelope: TEnvelope
 export function createDefaultMigrationRegistry(): MigrationRegistry {
   const registry = new MigrationRegistry();
   registry.register(1, migrateV1ToV2);
+  registry.register(2, migrateV2ToV3);
   return registry;
 }
 

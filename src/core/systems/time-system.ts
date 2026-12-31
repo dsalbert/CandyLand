@@ -58,5 +58,7 @@ export function getActionTimeCostMinutes(
       return balance.restTimeCostMinutes;
     case 'TRAVEL_TO_DISTRICT':
       return balance.travelTimeCostMinutes;
+    case 'RUN_PASSIVE_SALE':
+      return balance.passiveSaleTimeCostMinutes;
   }
 }

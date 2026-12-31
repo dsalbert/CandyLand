@@ -9,6 +9,7 @@ import {
   SaveStorageError,
   channelId,
   migrateV1ToV2,
+  migrateV2ToV3,
   npcId,
   parseEnvelope,
   serializeEnvelope,
@@ -372,6 +373,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
       },
     }));
     migrations.register(1, migrateV1ToV2);
+    migrations.register(2, migrateV2ToV3);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const listed = await manager.listSlots();
     expect(listed[0]).toMatchObject({
@@ -405,7 +407,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(1);
-    expect(loaded.envelope.schemaVersion).toBe(2);
+    expect(loaded.envelope.schemaVersion).toBe(3);
     expect(loaded.envelope.saveId).toBe('save-legacy-v1');
     expect(loaded.envelope.contentVersion).toBe('1.0.0');
     expect(loaded.state.districts).toEqual({
@@ -458,10 +460,11 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
       seen.push(context?.content.version);
       return { ...envelope, schemaVersion: 2 };
     });
+    migrations.register(2, migrateV2ToV3);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const loaded = await manager.load('slot-1');
     expect(seen).toEqual([content.version]);
-    expect(loaded.envelope.schemaVersion).toBe(2);
+    expect(loaded.envelope.schemaVersion).toBe(3);
   });
 
   it('rejects current-schema saves missing runtime entries or containing unknown districts', async () => {

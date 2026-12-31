@@ -7,10 +7,12 @@ import type {
   LearnSkillCommand,
   OfferBribeCommand,
   RestOrAdvanceTimeCommand,
+  RunPassiveSaleCommand,
   SellCandyCommand,
   SetPlayerFacingCommand,
   SyncPlayerTransformCommand,
   TravelToDistrictCommand,
+  UnlockChannelCommand,
 } from '@core/commands/Command';
 import type { CommandResult } from '@core/engine/CommandResult';
 import { commandError } from '@core/engine/CommandResult';
@@ -19,11 +21,16 @@ import { cloneGameState } from '@core/state/GameState';
 import type { Facing } from '@core/types/common';
 import { FACINGS } from '@core/types/common';
 import { donateCharityHandler } from '@core/systems/charity-system';
+import {
+  applyDailyUpkeep,
+  unlockChannelHandler,
+} from '@core/systems/channel-system';
 import { acceptArrestHandler, offerBribeHandler } from '@core/systems/police-system';
 import { learnSkillHandler } from '@core/systems/progression-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
 import { travelToDistrictHandler } from '@core/systems/travel-system';
+import { runPassiveSaleHandler } from '@core/systems/passive-sales-system';
 import {
   advanceStateClock,
   getActionTimeCostMinutes,
@@ -42,6 +49,8 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
   'ACCEPT_ARREST',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
+  'UNLOCK_CHANNEL',
+  'RUN_PASSIVE_SALE',
   'SYNC_PLAYER_TRANSFORM',
   'SET_PLAYER_FACING',
 ]);
@@ -147,28 +156,64 @@ export function transition(
     return commandError(state, 'INVALID_STATUS', `Unsupported game status '${String(state.status)}'.`);
   }
 
+  let result: CommandResult;
   switch (rawType) {
     case 'SELL_CANDY':
-      return sellCandyHandler(state, command as SellCandyCommand, content);
+      result = sellCandyHandler(state, command as SellCandyCommand, content);
+      break;
     case 'LEARN_SKILL':
-      return learnSkillHandler(state, command as LearnSkillCommand, content);
+      result = learnSkillHandler(state, command as LearnSkillCommand, content);
+      break;
     case 'BUY_CANDY_STOCK':
-      return buyCandyStockHandler(state, command as BuyCandyStockCommand, content);
+      result = buyCandyStockHandler(state, command as BuyCandyStockCommand, content);
+      break;
     case 'DONATE_CHARITY':
-      return donateCharityHandler(state, command as DonateCharityCommand, content);
+      result = donateCharityHandler(state, command as DonateCharityCommand, content);
+      break;
     case 'OFFER_BRIBE':
-      return offerBribeHandler(state, command as OfferBribeCommand, content);
+      result = offerBribeHandler(state, command as OfferBribeCommand, content);
+      break;
     case 'ACCEPT_ARREST':
-      return acceptArrestHandler(state, command as AcceptArrestCommand, content);
+      result = acceptArrestHandler(state, command as AcceptArrestCommand, content);
+      break;
     case 'REST_OR_ADVANCE_TIME':
-      return restOrAdvanceTimeHandler(state, command as RestOrAdvanceTimeCommand, content);
+      result = restOrAdvanceTimeHandler(state, command as RestOrAdvanceTimeCommand, content);
+      break;
     case 'TRAVEL_TO_DISTRICT':
-      return travelToDistrictHandler(state, command as TravelToDistrictCommand, content);
+      result = travelToDistrictHandler(state, command as TravelToDistrictCommand, content);
+      break;
+    case 'UNLOCK_CHANNEL':
+      result = unlockChannelHandler(state, command as UnlockChannelCommand, content);
+      break;
+    case 'RUN_PASSIVE_SALE':
+      result = runPassiveSaleHandler(state, command as RunPassiveSaleCommand, content);
+      break;
     case 'SYNC_PLAYER_TRANSFORM':
-      return syncPlayerTransformHandler(state, command as SyncPlayerTransformCommand);
+      result = syncPlayerTransformHandler(state, command as SyncPlayerTransformCommand);
+      break;
     case 'SET_PLAYER_FACING':
-      return setPlayerFacingHandler(state, command as SetPlayerFacingCommand);
+      result = setPlayerFacingHandler(state, command as SetPlayerFacingCommand);
+      break;
     default:
       return commandError(state, 'UNKNOWN_COMMAND', `Unknown command '${rawType}'.`);
   }
+
+  if (
+    !result.error &&
+    result.state.status === 'playing' &&
+    result.state.clock.day > state.clock.day
+  ) {
+    const upkeepEvents = applyDailyUpkeep(
+      result.state,
+      state.clock.day,
+      content,
+    );
+    if (upkeepEvents.length > 0) {
+      result = {
+        ...result,
+        events: [...result.events, ...upkeepEvents],
+      };
+    }
+  }
+  return result;
 }

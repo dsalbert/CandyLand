@@ -103,8 +103,8 @@ describe('progression integration flows', () => {
     ]);
 
     const saved = await session.save('slot-1');
-    expect(saved.envelope.schemaVersion).toBe(2);
-    expect(saved.envelope.contentVersion).toBe('1.2.0');
+    expect(saved.envelope.schemaVersion).toBe(3);
+    expect(saved.envelope.contentVersion).toBe('1.3.0');
     const loader = createSession(storage);
     const loaded = await loader.session.load('slot-1');
     expect(loaded.state).toEqual(learned.state);

@@ -43,7 +43,7 @@ test.describe('browser saves, export/import, and migration', () => {
     const stored = await waitForStoredSave(page, 'slot-1');
     await waitForUiText(page, 'Saved to Slot 1.');
     expect(stored.format).toBe('candyland-save');
-    expect(stored.schemaVersion).toBe(2);
+    expect(stored.schemaVersion).toBe(3);
     expect(stored.contentVersion).toBe(CONTENT_VERSION);
     expect(stored.slotId).toBe('slot-1');
     expect(stored.saveId.length).toBeGreaterThan(0);
@@ -105,7 +105,7 @@ test.describe('browser saves, export/import, and migration', () => {
       state: { money: number; seed: string };
     };
     expect(active.format).toBe('candyland-save');
-    expect(active.schemaVersion).toBe(2);
+    expect(active.schemaVersion).toBe(3);
     expect(active.contentVersion).toBe(CONTENT_VERSION);
     expect(active.slotId).toBe('slot-1');
     expect(active.state.money).toBe(37);
@@ -137,7 +137,7 @@ test.describe('browser saves, export/import, and migration', () => {
     await waitForUiText(page, 'Imported into Slot 2.');
     expect(importedSlot2.slotId).toBe('slot-2');
     expect(importedSlot2.saveId).toBe(storedSlot1.saveId);
-    expect(importedSlot2.schemaVersion).toBe(2);
+    expect(importedSlot2.schemaVersion).toBe(3);
     expect(importedSlot2.state).toEqual(storedSlot1.state);
     const importedSlot2Raw = JSON.stringify(importedSlot2);
 
@@ -204,7 +204,7 @@ test.describe('browser saves, export/import, and migration', () => {
     const migrated = await waitForStoredSave(page, 'slot-3');
     await waitForUiText(page, 'Imported into Slot 3.');
     expect(migrated.format).toBe('candyland-save');
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.contentVersion).toBe('1.0.0');
     expect(migrated.slotId).toBe('slot-3');
     expect(migrated.saveId).toBe('save-legacy-v1');

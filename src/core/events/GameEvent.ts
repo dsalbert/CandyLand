@@ -122,6 +122,40 @@ export interface ChannelUnlockedEvent {
   channelId: ChannelId;
 }
 
+export interface PassiveSaleCompletedEvent {
+  type: 'PassiveSaleCompleted';
+  channelId: ChannelId;
+  candyId: ItemId;
+  quantity: number;
+  unitPrice: number;
+  totalProceeds: number;
+  riskAdded: number;
+  heat: number;
+}
+
+export interface PassiveSaleRejectedEvent {
+  type: 'PassiveSaleRejected';
+  channelId: ChannelId;
+  candyId: ItemId;
+  quantity: number;
+  riskAdded: number;
+  heat: number;
+  message: string;
+}
+
+export interface UpkeepChargedEvent {
+  type: 'UpkeepCharged';
+  channelId: ChannelId;
+  amount: number;
+  money: number;
+}
+
+export interface ChannelLockedEvent {
+  type: 'ChannelLocked';
+  channelId: ChannelId;
+  reason: string;
+}
+
 export interface DistrictTraveledEvent {
   type: 'DistrictTraveled';
   fromDistrictId: DistrictId;
@@ -172,6 +206,10 @@ export type GameEvent =
   | PlayerArrestedEvent
   | CharityDonatedEvent
   | ChannelUnlockedEvent
+  | PassiveSaleCompletedEvent
+  | PassiveSaleRejectedEvent
+  | UpkeepChargedEvent
+  | ChannelLockedEvent
   | DistrictTraveledEvent
   | XpGainedEvent
   | LevelUpEvent

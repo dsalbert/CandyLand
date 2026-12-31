@@ -4,6 +4,7 @@ import type { GameState } from '@core/state/GameState';
 import { cloneGameState } from '@core/state/GameState';
 import type { Facing, GameStatus } from '@core/types/common';
 import { FACINGS, GAME_STATUSES } from '@core/types/common';
+import { getMaxPossibleInventoryCapacity } from '@core/systems/channel-system';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -158,10 +159,11 @@ export function validateGameState(
       if (item.kind !== 'candy' && item.kind !== 'consumable') {
         push(`inventory item '${itemId}' has unsupported kind '${String(item.kind)}'.`);
       }
+      const maxCapacity = getMaxPossibleInventoryCapacity(content);
       if (!isInteger(quantity) || quantity <= 0) {
         push(`inventory item '${itemId}' must have a positive integer quantity.`);
-      } else if (quantity > content.balance.maxInventoryPerItem) {
-        push(`inventory item '${itemId}' quantity ${quantity} exceeds maxInventoryPerItem ${content.balance.maxInventoryPerItem}.`);
+      } else if (quantity > maxCapacity) {
+        push(`inventory item '${itemId}' quantity ${quantity} exceeds maximum inventory capacity ${maxCapacity}.`);
       }
     }
   }

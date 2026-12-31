@@ -14,7 +14,7 @@ export const SEED_BRIBE_SUCCESS = 'e2e-sale-success-bribe-success-5';
 export const SEED_BRIBE_FAIL = 'e2e-sale-success-bribe-fail-13';
 
 export const CONTENT_VERSION = APP_CONTENT_VERSION;
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
 
@@ -433,10 +433,11 @@ const PAUSE_BUTTON_INDEX = {
   resume: 0,
   'city-map': 1,
   skills: 2,
-  save: 3,
-  load: 4,
-  mute: 5,
-  title: 6,
+  channels: 3,
+  save: 4,
+  load: 5,
+  mute: 6,
+  title: 7,
 } as const;
 
 export async function clickPauseButton(

@@ -1,6 +1,6 @@
 # CandyLand Browser Automation (Playwright)
 
-This document describes the Playwright end-to-end suite for the CandyLand production build. The suite drives the real in-canvas Phaser UI in a browser, serves `dist/` under a nested `/candyland/` path, and verifies AC1–AC19 browser behavior plus the main browser risks (relative assets/`.tmj` loading, saves/file chooser/downloads, audio gesture unlock, and WebGL fallback).
+This document describes the Playwright end-to-end suite for the CandyLand production build. The suite drives the real in-canvas Phaser UI in a browser, serves `dist/` under a nested `/candyland/` path, and verifies AC1–AC19 browser behavior plus the main browser risks (relative assets/`.tmj` loading, saves/file chooser/downloads, audio gesture unlock, and WebGL fallback). AC20 (Skills) and AC21 (Channels/passive channels) currently have Vitest core/selector/screen-wiring coverage and are tracked for host/manual browser QA in `docs/qa/vertical-slice-checklist.md`; the Playwright suite has not yet added Skills or Channels specs.
 
 ## Setup and requirements
 
@@ -59,9 +59,9 @@ The suite uses the project's documented `?seed=` mechanism and the seeded `mulbe
 | `e2e-sale-success-bribe-success-5` | sale roll `0.305231`, bribe roll `0.231241` | heat-99 fixture: sale triggers encounter (`0.502` success chance at heat 99), bribe succeeds (`< 0.5`) |
 | `e2e-sale-success-bribe-fail-13` | sale roll `0.018219`, bribe roll `0.916118` | heat-99 fixture: sale triggers encounter, bribe fails (`>= 0.5`) → arrest |
 
-For scenarios needing elevated heat/money, custom player positions, or zero stock, tests start a normal game with a seed, read the real initial `GameState` through the QA bridge, clone/mutate it, wrap it in a valid schema v2 `candyland-save` envelope, write it to `localStorage` under `candyland:save:<slot>`, reload the page, and load it through the real title/load UI. The schema v1→v2 migration test uses the real legacy fixture `tests/fixtures/saves/v1-downtown.json` and imports it through the save/load screen's file chooser (with the migration preserving the stored legacy `contentVersion` while bumping `schemaVersion` to `2` and backfilling Uptown/Jules runtime state).
+For scenarios needing elevated heat/money, custom player positions, or zero stock, tests start a normal game with a seed, read the real initial `GameState` through the QA bridge, clone/mutate it, wrap it in a valid schema v3 `candyland-save` envelope, write it to `localStorage` under `candyland:save:<slot>`, reload the page, and load it through the real title/load UI. The schema v1 migration test uses the real legacy fixture `tests/fixtures/saves/v1-downtown.json` and imports it through the save/load screen's file chooser (with the migrations preserving the stored legacy `contentVersion` while bumping `schemaVersion` to `3`, backfilling Uptown/Jules runtime state, and adding locked passive channel runtime entries).
 
-## Coverage map (AC1–AC19)
+## Coverage map (AC1–AC19; AC20/AC21 tracked for host/manual QA)
 
 Tests live under `tests/e2e/`: `browser-harness.spec.ts`, `gameplay.spec.ts`, `districts.spec.ts`, `risk.spec.ts`, and `saves.spec.ts` (24 tests in Chromium by default). Every test has an auto-error collector that fails on unexpected `console.error`, unhandled page errors, failed network requests (`requestfailed: url (errorText)`), or HTTP `>= 400` responses.
 
@@ -93,4 +93,4 @@ Tests live under `tests/e2e/`: `browser-harness.spec.ts`, `gameplay.spec.ts`, `d
 - **Agent-container browser run note:** Playwright Chromium was downloaded to the host-mounted browser cache and the full 24-test suite was executed against the production build in the agent container. Because the current pre-change container image lacks the GUI/font libraries added to `Dockerfile`, the live run used locally extracted Debian runtime libraries/fontconfig and a host-mounted `PLAYWRIGHT_BROWSERS_PATH`; a rebuilt container or host machine supplies these normally via the Dockerfile packages and `npx playwright install chromium`.
 - **Firefox is opt-in** (`PLAYWRIGHT_FIREFOX=1`) so the default suite only requires Chromium; host QA can install/run Firefox as well.
 - **No API/CI workflows are added:** deployment remains manual (`deploy.sh`/Cloudflare Worker). Playwright runs locally or inside the container.
-- **Manual-only gaps:** quota/unavailable `localStorage` DevTools scenarios, visual layout/pixel-crispness comparison, hidden-tab audio suspension, invalid-content live failure injection, and Safari/WebKit are not automated here; see `docs/qa/vertical-slice-checklist.md` for the full manual checklist.
+- **Manual-only gaps:** quota/unavailable `localStorage` DevTools scenarios, visual layout/pixel-crispness comparison, hidden-tab audio suspension, invalid-content live failure injection, Safari/WebKit, and the AC20 Skills / AC21 Channels browser flows are not automated here; see `docs/qa/vertical-slice-checklist.md` for the full manual checklist.

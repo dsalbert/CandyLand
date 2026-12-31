@@ -10,6 +10,7 @@ import {
   interactionId,
   itemId,
   npcId as makeNpcId,
+  type ChannelId,
   type DistrictId,
   type ItemId,
   type SkillId,
@@ -39,6 +40,7 @@ import { CharityScreen } from '@ui/screens/CharityScreen';
 import { PauseMenuScreen } from '@ui/screens/PauseMenuScreen';
 import { CityMapScreen } from '@ui/screens/CityMapScreen';
 import { SkillsScreen } from '@ui/screens/SkillsScreen';
+import { ChannelsScreen } from '@ui/screens/ChannelsScreen';
 import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
 import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
 import { ArrestScreen } from '@ui/screens/ArrestScreen';
@@ -541,6 +543,7 @@ export class UIScene extends Phaser.Scene {
       onResume: () => this.cancelAndCloseTop(),
       onCityMap: () => this.openCityMapScreen(),
       onSkills: () => this.openSkillsScreen(),
+      onChannels: () => this.openChannelsScreen(),
       onSaveGame: () => this.openSaveLoadScreen(true),
       onLoadGame: () => this.openSaveLoadScreen(true),
       onToggleMute: () => this.audio.toggleMute(),
@@ -595,6 +598,47 @@ export class UIScene extends Phaser.Scene {
       skillId,
     });
     if (result.error) return result.error.message;
+    return undefined;
+  }
+
+  private openChannelsScreen(): void {
+    if (this.modalStack.topKind() !== 'pause') return;
+    const screen = new ChannelsScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onUnlock: (channelId) => this.confirmUnlockChannel(channelId),
+      onRunOrder: (channelId, candyId, quantity) =>
+        this.confirmPassiveSale(channelId, candyId, quantity),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('channels', 'channels', screen);
+  }
+
+  private async confirmUnlockChannel(
+    channelId: ChannelId,
+  ): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'UNLOCK_CHANNEL',
+      channelId,
+    });
+    if (result.error) return result.error.message;
+    return undefined;
+  }
+
+  private async confirmPassiveSale(
+    channelId: ChannelId,
+    candyId: ItemId,
+    quantity: number,
+  ): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'RUN_PASSIVE_SALE',
+      channelId,
+      candyId,
+      quantity,
+    });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
     return undefined;
   }
 
@@ -698,6 +742,12 @@ export class UIScene extends Phaser.Scene {
       : candyId;
   }
 
+  private channelName(channelId: string): string {
+    return this.content.hasChannel(channelId)
+      ? this.content.getChannel(makeChannelId(channelId)).name
+      : channelId;
+  }
+
   private handleStoreEvent(event: GameEvent): void {
     if (this.disposed) return;
     switch (event.type) {
@@ -757,12 +807,45 @@ export class UIScene extends Phaser.Scene {
         this.audio.playError();
         break;
       case 'NotificationRaised':
-        if (event.code !== 'SALE_REJECTED') {
+        if (
+          event.code !== 'SALE_REJECTED' &&
+          event.code !== 'PASSIVE_SALE_REJECTED'
+        ) {
           this.enqueueToast(event.message, 'info');
         }
         break;
       case 'ChannelUnlocked':
-        this.enqueueToast('New sales channel unlocked.', 'info');
+        this.enqueueToast(
+          `Unlocked ${this.channelName(event.channelId)}.`,
+          'info',
+        );
+        break;
+      case 'ChannelLocked':
+        this.enqueueToast(
+          `${this.channelName(event.channelId)} locked: ${event.reason}`,
+          'error',
+        );
+        this.audio.playError();
+        break;
+      case 'UpkeepCharged':
+        this.enqueueToast(
+          `Paid $${event.amount} upkeep for ${this.channelName(event.channelId)}.`,
+          'info',
+        );
+        break;
+      case 'PassiveSaleCompleted':
+        this.enqueueToast(
+          `Sold ${event.quantity} ${this.candyName(event.candyId)} via ${this.channelName(event.channelId)} for $${event.totalProceeds}. Heat +${event.riskAdded}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'PassiveSaleRejected':
+        this.enqueueToast(
+          `Order via ${this.channelName(event.channelId)} rejected. Heat +${event.riskAdded}; time advanced.`,
+          'error',
+        );
+        this.audio.playError();
         break;
       case 'LevelUp':
         this.enqueueToast(

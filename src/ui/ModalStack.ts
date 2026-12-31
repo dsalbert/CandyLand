@@ -8,6 +8,7 @@ export type ModalKind =
   | 'pause'
   | 'cityMap'
   | 'skills'
+  | 'channels'
   | 'policeEncounter'
   | 'arrest';
 

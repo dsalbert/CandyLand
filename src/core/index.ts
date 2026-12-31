@@ -31,6 +31,7 @@ export * from '@core/systems/channel-system';
 export * from '@core/systems/reputation-system';
 export * from '@core/systems/economy-system';
 export * from '@core/systems/sales-system';
+export * from '@core/systems/passive-sales-system';
 export * from '@core/systems/restock-system';
 export * from '@core/systems/charity-system';
 export * from '@core/systems/police-system';
