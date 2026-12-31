@@ -58,3 +58,4 @@ The toolchain is Node `>=22.20.0`, TypeScript 7.1 (`typescript`), Vite 8.4, Vite
 - Run the narrowest relevant tests first, then `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`, `npm run build`, and `npx openspec validate <change-id> --strict` as appropriate.
 - Keep `tasks.md` checkboxes synchronized only after each behavior is implemented and verified. Record skipped host/browser QA and Docker-level verification explicitly when no browser binary or `docker` CLI is available.
 - Do not commit `node_modules/`, `dist/`, coverage output, local caches, or environment files.
+- Whenever changes are committed to a branch and the branch is likely to be pushed, generate a copy-pasteable PR/MR description (see `.agents/skills/pr-description/SKILL.md`). If GitHub API auth is available after pushing, create/update the PR body automatically.
