@@ -13,6 +13,7 @@ export * from './selectors/city-map-selectors';
 export * from './selectors/clock-selectors';
 export * from './selectors/dialogue-selectors';
 export * from './selectors/inventory-selectors';
+export * from './selectors/justice-selectors';
 export * from './selectors/risk-selectors';
 export * from './selectors/sale-selectors';
 export * from './selectors/save-selectors';

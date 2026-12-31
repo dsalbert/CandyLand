@@ -56,7 +56,7 @@ import {
   selectHudStatus,
   selectHeatView,
   selectPoliceView,
-  selectArrestSummary,
+  selectRunSummary,
   selectCharityView,
   validateDonationInput,
 } from '@ui/selectors/risk-selectors';
@@ -574,7 +574,7 @@ describe('inventory, supplier, and sale selectors', () => {
   });
 });
 
-describe('charity, police, and arrest selectors', () => {
+describe('charity, police, and run-summary selectors', () => {
   it('validates donations and previews capped integer effects', () => {
     const content = createTestRegistry();
     const state = mutateState(createTestState('charity', content), (draft) => {
@@ -618,7 +618,7 @@ describe('charity, police, and arrest selectors', () => {
     }
   });
 
-  it('builds police encounter eligibility and arrest summaries', () => {
+  it('builds police encounter eligibility and jailed run summaries', () => {
     const content = createTestRegistry();
     const state = mutateState(createTestState('police', content), (draft) => {
       draft.status = 'policeEncounter';
@@ -647,15 +647,16 @@ describe('charity, police, and arrest selectors', () => {
     });
     expect(poorView.warning).toMatch(/Bust/);
 
-    const arrested = mutateState(state, (draft) => {
-      draft.status = 'arrested';
+    const jailed = mutateState(state, (draft) => {
+      draft.status = 'jailed';
+      draft.jail = { releaseDay: 2, bailAmount: 100 };
       delete draft.police.encounterId;
       draft.stats.salesCompleted = 2;
       draft.stats.salesRejected = 1;
       draft.stats.totalEarned = 21;
       draft.stats.totalDonated = 5;
     });
-    expect(selectArrestSummary(arrested, content)).toMatchObject({
+    expect(selectRunSummary(jailed, content)).toMatchObject({
       clockText: 'Day 1 08:00',
       money: 30,
       heat: 100,

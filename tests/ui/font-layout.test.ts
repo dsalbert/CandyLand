@@ -71,7 +71,8 @@ describe('bitmap font asset and canvas layout contract', () => {
       ['skills', { x: 80, y: 24, width: 480, height: 312 }],
       ['save-load', { x: 8, y: 8, width: 624, height: 344 }],
       ['police-encounter', { x: 76, y: 34, width: 488, height: 286 }],
-      ['arrest', { x: 70, y: 22, width: 500, height: 316 }],
+      ['bribe', { x: 80, y: 24, width: 480, height: 312 }],
+      ['jail', { x: 64, y: 12, width: 512, height: 336 }],
     ];
     for (const [name, rect] of frames) {
       expect(isWithinCanvas(rect), name).toBe(true);
@@ -80,8 +81,8 @@ describe('bitmap font asset and canvas layout contract', () => {
     expect(isWithinCanvas({ x: -1, y: 0, width: 10, height: 10 })).toBe(false);
   });
 
-  it('fits all eight pause-menu buttons inside the pause panel without overlap', () => {
-    expect(PAUSE_MENU_BUTTON_COUNT).toBe(8);
+  it('fits all nine pause-menu buttons inside the pause panel without overlap', () => {
+    expect(PAUSE_MENU_BUTTON_COUNT).toBe(9);
     expect(PAUSE_MENU_PANEL).toEqual({ x: 170, y: 34, width: 300, height: 292 });
     expect(isWithinCanvas(PAUSE_MENU_PANEL)).toBe(true);
     let previousBottom = PAUSE_MENU_PANEL.y;

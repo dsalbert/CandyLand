@@ -9,8 +9,9 @@ export type ModalKind =
   | 'cityMap'
   | 'skills'
   | 'channels'
+  | 'bribe'
   | 'policeEncounter'
-  | 'arrest';
+  | 'jail';
 
 export interface ModalEntry {
   id: string;

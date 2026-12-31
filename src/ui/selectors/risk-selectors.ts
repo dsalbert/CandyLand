@@ -191,7 +191,7 @@ export function selectPoliceView(
   };
 }
 
-export interface ArrestSummaryView {
+export interface RunSummaryView {
   clockText: string;
   money: number;
   heat: number;
@@ -203,10 +203,10 @@ export interface ArrestSummaryView {
   candyCount: number;
 }
 
-export function selectArrestSummary(
+export function selectRunSummary(
   state: GameState,
   content: ContentRegistry,
-): ArrestSummaryView {
+): RunSummaryView {
   let candyCount = 0;
   for (const item of content.listItems()) {
     if (item.kind === 'candy') {
@@ -224,4 +224,15 @@ export function selectArrestSummary(
     totalDonated: state.stats.totalDonated,
     candyCount,
   };
+}
+
+/** @deprecated Use selectRunSummary; retained for older risk-selector callers. */
+export type ArrestSummaryView = RunSummaryView;
+
+/** @deprecated Use selectRunSummary; the arrest screen is now the jail screen. */
+export function selectArrestSummary(
+  state: GameState,
+  content: ContentRegistry,
+): RunSummaryView {
+  return selectRunSummary(state, content);
 }

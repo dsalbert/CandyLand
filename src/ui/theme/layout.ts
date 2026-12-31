@@ -24,18 +24,18 @@ export const PAUSE_MENU_PANEL: Rect = {
   width: 300,
   height: 292,
 };
-export const PAUSE_MENU_BUTTON_COUNT = 8;
+export const PAUSE_MENU_BUTTON_COUNT = 9;
 
-/** Top-left rect for the numbered pause-menu button (0..7). */
+/** Top-left rect for the numbered pause-menu button (0..8). */
 export function getPauseMenuButtonRect(index: number): Rect {
   if (!Number.isInteger(index) || index < 0 || index >= PAUSE_MENU_BUTTON_COUNT) {
     throw new RangeError(`Pause menu button index must be 0..${PAUSE_MENU_BUTTON_COUNT - 1}.`);
   }
   return {
     x: PAUSE_MENU_PANEL.x + 40,
-    y: PAUSE_MENU_PANEL.y + 42 + index * 27,
+    y: PAUSE_MENU_PANEL.y + 40 + index * 24,
     width: PAUSE_MENU_PANEL.width - 80,
-    height: 22,
+    height: 20,
   };
 }
 

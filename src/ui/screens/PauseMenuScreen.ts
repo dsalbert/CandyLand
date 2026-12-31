@@ -13,6 +13,7 @@ export interface PauseMenuScreenOptions {
   onCityMap: () => void;
   onSkills: () => void;
   onChannels: () => void;
+  onBribe: () => void;
   onSaveGame: () => void;
   onLoadGame: () => void;
   onToggleMute: () => boolean;
@@ -43,10 +44,11 @@ export class PauseMenuScreen extends ScreenBase {
     const cityMapRect = getPauseMenuButtonRect(1);
     const skillsRect = getPauseMenuButtonRect(2);
     const channelsRect = getPauseMenuButtonRect(3);
-    const saveRect = getPauseMenuButtonRect(4);
-    const loadRect = getPauseMenuButtonRect(5);
-    const muteRect = getPauseMenuButtonRect(6);
-    const titleRect = getPauseMenuButtonRect(7);
+    const bribeRect = getPauseMenuButtonRect(4);
+    const saveRect = getPauseMenuButtonRect(5);
+    const loadRect = getPauseMenuButtonRect(6);
+    const muteRect = getPauseMenuButtonRect(7);
+    const titleRect = getPauseMenuButtonRect(8);
     const resume = new Button(scene, resumeRect.x, resumeRect.y, {
       id: 'pause-resume',
       label: 'Resume',
@@ -75,6 +77,13 @@ export class PauseMenuScreen extends ScreenBase {
       width: channelsRect.width,
       height: channelsRect.height,
       onClick: options.onChannels,
+    });
+    const bribe = new Button(scene, bribeRect.x, bribeRect.y, {
+      id: 'pause-bribe',
+      label: 'Bribe',
+      width: bribeRect.width,
+      height: bribeRect.height,
+      onClick: options.onBribe,
     });
     const save = new Button(scene, saveRect.x, saveRect.y, {
       id: 'pause-save',
@@ -121,6 +130,7 @@ export class PauseMenuScreen extends ScreenBase {
       cityMap,
       skills,
       channels,
+      bribe,
       save,
       load,
       this.muteButton,
@@ -131,6 +141,7 @@ export class PauseMenuScreen extends ScreenBase {
     this.registerControl(cityMap);
     this.registerControl(skills);
     this.registerControl(channels);
+    this.registerControl(bribe);
     if (options.canSave) this.registerControl(save);
     this.registerControl(load);
     this.registerControl(this.muteButton);
