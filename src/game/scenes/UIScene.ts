@@ -43,7 +43,11 @@ import { SkillsScreen } from '@ui/screens/SkillsScreen';
 import { ChannelsScreen } from '@ui/screens/ChannelsScreen';
 import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
 import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
-import { ArrestScreen } from '@ui/screens/ArrestScreen';
+import {
+  BribeScreen,
+  type BribeActionResult,
+} from '@ui/screens/BribeScreen';
+import { JailScreen } from '@ui/screens/JailScreen';
 import { Toast } from '@ui/widgets/Toast';
 import type { DialogueAction } from '@core/content/content-schemas';
 import type { ScreenBase } from '@ui/screens/ScreenBase';
@@ -127,7 +131,7 @@ export class UIScene extends Phaser.Scene {
     this.suppressor.prune(time);
 
     // Visible active playtime accumulates while playing/encounter, not paused,
-    // arrested, on title, or when the tab is hidden.
+    // jailed, on title, or when the tab is hidden.
     const state = this.store.hasActiveSession() ? this.store.getState() : undefined;
     if (
       state &&
@@ -194,11 +198,11 @@ export class UIScene extends Phaser.Scene {
     const topKind = this.modalStack.topKind();
     if (topKind === 'pause') return 'pause';
     if (topKind === 'policeEncounter') return 'policeEncounter';
-    if (topKind === 'arrest') return 'arrested';
+    if (topKind === 'jail') return 'jailed';
     if (topKind) return 'modal';
     const state = this.store.getState();
     if (state.status === 'policeEncounter') return 'policeEncounter';
-    if (state.status === 'arrested') return 'arrested';
+    if (state.status === 'jailed') return 'jailed';
     return 'world';
   }
 
@@ -259,7 +263,7 @@ export class UIScene extends Phaser.Scene {
       {
         id,
         kind,
-        dismissible: kind !== 'policeEncounter' && kind !== 'arrest',
+        dismissible: kind !== 'policeEncounter' && kind !== 'jail',
         screen,
       },
       previousFocus,
@@ -283,7 +287,7 @@ export class UIScene extends Phaser.Scene {
     this.modalStack.replaceTop({
       id,
       kind,
-      dismissible: kind !== 'policeEncounter' && kind !== 'arrest',
+      dismissible: kind !== 'policeEncounter' && kind !== 'jail',
       screen,
     });
     const oldScreen = previousFrame.entry.screen;
@@ -339,14 +343,14 @@ export class UIScene extends Phaser.Scene {
         this.clearAllModals();
         this.openPoliceScreen();
       }
-    } else if (state.status === 'arrested') {
-      if (topKind !== 'arrest') {
+    } else if (state.status === 'jailed') {
+      if (topKind !== 'jail') {
         this.clearAllModals();
-        this.openArrestScreen();
+        this.openJailScreen();
       }
     } else if (
       topKind === 'policeEncounter' ||
-      topKind === 'arrest'
+      topKind === 'jail'
     ) {
       this.closeTopModal();
     }
@@ -544,6 +548,7 @@ export class UIScene extends Phaser.Scene {
       onCityMap: () => this.openCityMapScreen(),
       onSkills: () => this.openSkillsScreen(),
       onChannels: () => this.openChannelsScreen(),
+      onBribe: () => this.openBribeScreen(),
       onSaveGame: () => this.openSaveLoadScreen(true),
       onLoadGame: () => this.openSaveLoadScreen(true),
       onToggleMute: () => this.audio.toggleMute(),
@@ -642,6 +647,44 @@ export class UIScene extends Phaser.Scene {
     return undefined;
   }
 
+  private openBribeScreen(): void {
+    if (this.modalStack.topKind() !== 'pause') return;
+    const screen = new BribeScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onOfferBribe: () => this.confirmProactiveBribe(),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('bribe', 'bribe', screen);
+  }
+
+  private async confirmProactiveBribe(): Promise<BribeActionResult | undefined> {
+    const result = await this.dispatchDomain({ type: 'BRIBE_POLICE' });
+    if (result.error) return { error: result.error.message, tone: 'danger' };
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    if (this.modalStack.topKind() !== 'bribe') return undefined;
+    const accepted = result.events.find(
+      (event) => event.type === 'ProactiveBribeAccepted',
+    );
+    if (accepted) {
+      return {
+        message: `Bribe accepted: paid $${accepted.cost}, heat -${accepted.heatReduction}.`,
+        tone: 'success',
+      };
+    }
+    const rejected = result.events.find(
+      (event) => event.type === 'ProactiveBribeRejected',
+    );
+    if (rejected) {
+      return {
+        message: `${rejected.message} Heat +${rejected.heatIncrease} (now ${rejected.heat}).`,
+        tone: 'danger',
+      };
+    }
+    return { message: 'Bribe attempt resolved.', tone: 'muted' };
+  }
+
   private openSaveLoadScreen(allowSave: boolean): void {
     this.modalSeq += 1;
     const screen = new SaveLoadScreen(this, {
@@ -695,10 +738,12 @@ export class UIScene extends Phaser.Scene {
     return undefined;
   }
 
-  private openArrestScreen(): void {
-    const screen = new ArrestScreen(this, {
+  private openJailScreen(): void {
+    const screen = new JailScreen(this, {
       content: this.content,
       getState: () => this.store.getState(),
+      onPayBail: () => this.confirmPayBail(),
+      onServeTime: () => this.confirmServeJailTime(),
       onLoadGame: () => this.openSaveLoadScreen(false),
       onNewGame: () => {
         this.store.newGame(this.context.defaultSeed);
@@ -706,7 +751,23 @@ export class UIScene extends Phaser.Scene {
         this.enterSessionWorld();
       },
     });
-    this.pushModal('arrest', 'arrest', screen);
+    this.pushModal('jail', 'jail', screen);
+  }
+
+  private async confirmPayBail(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'PAY_BAIL' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private async confirmServeJailTime(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'SERVE_JAIL_TIME' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    return undefined;
   }
 
   private returnToTitle(): void {
@@ -801,6 +862,48 @@ export class UIScene extends Phaser.Scene {
       case 'PlayerArrested':
         this.enqueueToast(event.message || 'You were arrested.', 'error');
         this.audio.playError();
+        break;
+      case 'JailBooked':
+        this.enqueueToast(
+          `${event.message || 'You were booked into jail.'} Bail: $${event.bailAmount}; release Day ${event.releaseDay}.`,
+          'error',
+        );
+        break;
+      case 'BailPaid':
+        this.enqueueToast(
+          `Bail paid: $${event.amount}. You are free.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'JailTimeServed':
+        this.enqueueToast(
+          event.daysServed > 0
+            ? `Served ${event.daysServed} day${event.daysServed === 1 ? '' : 's'}. Released on Day ${event.releaseDay}.`
+            : `Released on Day ${event.releaseDay}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'ProactiveBribeAccepted':
+        this.enqueueToast(
+          `Proactive bribe accepted: paid $${event.cost}, heat -${event.heatReduction}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'ProactiveBribeRejected':
+        this.enqueueToast(
+          `${event.message} Heat +${event.heatIncrease} (now ${event.heat}).`,
+          'error',
+        );
+        this.audio.playError();
+        break;
+      case 'HeatDecayed':
+        this.enqueueToast(
+          `Heat cooled by ${event.amount} to ${event.heat}.`,
+          'info',
+        );
         break;
       case 'PoliceEncounterStarted':
         this.enqueueToast('Police encounter! Heat is at the limit.', 'error');
