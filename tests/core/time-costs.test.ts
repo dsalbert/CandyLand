@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   channelId,
+  districtId,
   interactionId,
   itemId,
   maybeTriggerPoliceEncounter,
@@ -46,6 +47,14 @@ describe('configured action time costs', () => {
 
     const rest = advance(base, { type: 'REST_OR_ADVANCE_TIME' }, content);
     expect(rest.state.clock).toEqual({ day: 1, minutes: 540 });
+
+    const travel = advance(
+      base,
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('uptown') },
+      content,
+    );
+    expect(travel.error).toBeUndefined();
+    expect(travel.state.clock).toEqual({ day: 1, minutes: 510 });
 
     const encounter = mutateState(createTestState('candyland', content), (draft) => {
       draft.heat = 100;
@@ -109,6 +118,17 @@ describe('configured action time costs', () => {
     expect(bribe.error).toBeUndefined();
     expect(bribe.state.clock).toEqual({ day: 2, minutes: 3 });
     expect(bribe.state.status).toBe('playing');
+
+    const travelState = mutateState(createTestState('roll-travel', content), (draft) => {
+      draft.clock = { day: 1, minutes: 1435 };
+    });
+    const travel = advance(
+      travelState,
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('uptown') },
+      content,
+    );
+    expect(travel.error).toBeUndefined();
+    expect(travel.state.clock).toEqual({ day: 2, minutes: 25 });
   });
 
   it('does not advance time when validation fails', () => {
@@ -120,6 +140,8 @@ describe('configured action time costs', () => {
       { type: 'DONATE_CHARITY' as const, charityId: interactionId('city-charity'), amount: 1 },
       { type: 'OFFER_BRIBE' as const },
       { type: 'ACCEPT_ARREST' as const },
+      { type: 'TRAVEL_TO_DISTRICT' as const, districtId: districtId('downtown') },
+      { type: 'TRAVEL_TO_DISTRICT' as const, districtId: districtId('ghost-district') },
       { type: 'SYNC_PLAYER_TRANSFORM' as const, x: 1, y: 2, facing: 'down' as const },
       { type: 'SET_PLAYER_FACING' as const, facing: 'up' as const },
     ];

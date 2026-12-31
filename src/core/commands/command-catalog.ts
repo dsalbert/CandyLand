@@ -7,6 +7,7 @@ export const COMMAND_TYPES: readonly CommandType[] = [
   'OFFER_BRIBE',
   'ACCEPT_ARREST',
   'REST_OR_ADVANCE_TIME',
+  'TRAVEL_TO_DISTRICT',
   'SYNC_PLAYER_TRANSFORM',
   'SET_PLAYER_FACING',
 ];

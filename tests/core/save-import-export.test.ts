@@ -1,14 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_SCHEMA_VERSION,
   GameSession,
   MigrationRegistry,
   SaveError,
   SaveManager,
+  districtId,
   itemId,
+  migrateV1ToV2,
+  npcId,
   parseEnvelope,
   serializeEnvelope,
   type GameState,
 } from '@core/index';
+import { CONTENT_VERSION } from '@content/index';
 import { InMemorySaveStorage } from '@platform/index';
 import {
   FakeClock,
@@ -214,15 +221,79 @@ describe('save export and import', () => {
         flags: { firstSaleCompleted: false, metSupplier: false },
       },
     }));
+    migrations.register(1, migrateV1ToV2);
     const { manager } = createManager(new InMemorySaveStorage(), migrations);
     const imported = await manager.importSave(JSON.stringify(oldEnvelope), 'slot-2');
-    expect(imported.schemaVersion).toBe(1);
+    expect(imported.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(imported.contentVersion).toBe(content.version);
     expect(imported.saveId).toBe('legacy-save');
     expect(imported.slotId).toBe('slot-2');
     expect(imported.state).toEqual(state);
     const loaded = await manager.load('slot-2');
     expect(loaded.state).toEqual(state);
+  });
+
+  it('imports a real schema v1 save into the target slot preserving saveId and migrated state', async () => {
+    const content = createTestRegistry();
+    const { manager, storage } = createManager();
+    const fixtureRaw = readFileSync(
+      resolve(process.cwd(), 'tests/fixtures/saves/v1-downtown.json'),
+      'utf8',
+    );
+    const existing = await manager.save('slot-3', createTestState('existing', content));
+    expect(existing.slotId).toBe('slot-3');
+    const imported = await manager.importSave(fixtureRaw, 'slot-3');
+    expect(imported.schemaVersion).toBe(2);
+    expect(imported.slotId).toBe('slot-3');
+    expect(imported.saveId).toBe('save-legacy-v1');
+    expect(imported.savedAt).toBe('2026-06-01T10:00:00.000Z');
+    expect(imported.contentVersion).toBe('1.0.0');
+    expect(imported.state.districts).toEqual({
+      downtown: { visited: true },
+      uptown: { visited: false },
+    });
+    expect(imported.state.npcs[npcId('jules')]).toEqual({
+      relationship: 0,
+      interactions: 0,
+    });
+    expect(imported.state.npcs[npcId('mara')]).toEqual({
+      relationship: 4,
+      interactions: 9,
+    });
+    expect(imported.state.money).toBe(42);
+    expect(imported.state.rng).toEqual({ s: 1266525823 });
+    expect(imported.state.player.districtId).toBe(districtId('downtown'));
+    expect(storage.getRaw('slot-3')).toBeDefined();
+    const loaded = await manager.load('slot-3');
+    expect(loaded.envelope.slotId).toBe('slot-3');
+    expect(loaded.envelope.saveId).toBe('save-legacy-v1');
+    expect(loaded.state).toEqual(imported.state);
+  });
+
+  it('rejects current-schema saves missing runtime entries or with unknown content', async () => {
+    const { manager, storage, content } = createManager();
+    const base = createTestState('reject-runtime', content);
+    const missingUptown = JSON.parse(JSON.stringify(base)) as {
+      districts: Record<string, unknown>;
+    };
+    delete missingUptown.districts.uptown;
+    const missingEnvelope = makeEnvelope(missingUptown as unknown as GameState, {
+      saveId: 'missing-uptown',
+    });
+    const unknownDistrictState = JSON.parse(JSON.stringify(base)) as GameState;
+    (unknownDistrictState.districts as Record<string, unknown>).ghost = {
+      visited: false,
+    };
+    const unknownEnvelope = makeEnvelope(unknownDistrictState, {
+      saveId: 'unknown-district',
+    });
+    await expect(
+      manager.importSave(serializeEnvelope(missingEnvelope), 'slot-1'),
+    ).rejects.toThrow(/Missing runtime state.*uptown/);
+    await expect(
+      manager.importSave(serializeEnvelope(unknownEnvelope), 'slot-1'),
+    ).rejects.toThrow(/unknown district 'ghost'/);
+    expect(storage.getRaw('slot-1')).toBeUndefined();
   });
 
   it('sanitizes out-of-bounds and solid positions on load with a notification', async () => {
@@ -309,8 +380,10 @@ describe('GameSession load and active-session export', () => {
     const envelope = parseEnvelope(json);
     expect(envelope.format).toBe('candyland-save');
     expect(envelope.slotId).toBe('slot-1');
-    expect(envelope.contentVersion).toBe(content.version);
-    expect(envelope.schemaVersion).toBe(1);
+    expect(envelope.contentVersion).toBe(CONTENT_VERSION);
+    expect(content.version).toBe(CONTENT_VERSION);
+    expect(envelope.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(envelope.schemaVersion).toBe(2);
     expect(envelope.state).toEqual(state);
     expect(envelope.playtimeMs).toBe(0);
   });

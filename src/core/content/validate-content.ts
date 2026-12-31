@@ -344,6 +344,7 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
   checkNumberRange(balance.charityTimeCostMinutes, 'balance.charityTimeCostMinutes', 'charityTimeCostMinutes', 0, undefined, true, push);
   checkNumberRange(balance.bribeTimeCostMinutes, 'balance.bribeTimeCostMinutes', 'bribeTimeCostMinutes', 0, undefined, true, push);
   checkNumberRange(balance.restTimeCostMinutes, 'balance.restTimeCostMinutes', 'restTimeCostMinutes', 1, undefined, true, push);
+  checkNumberRange(balance.travelTimeCostMinutes, 'balance.travelTimeCostMinutes', 'travelTimeCostMinutes', 0, undefined, true, push);
   if (balance.heatThreshold !== 100) {
     push('balance.heatThreshold', 'heatThreshold must be 100 for the vertical slice.');
   }

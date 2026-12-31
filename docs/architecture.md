@@ -1,7 +1,8 @@
 # CandyLand Web Architecture Specification
 
-- **Status:** Implemented vertical slice (all four OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
+- **Status:** Implemented vertical slice plus the `add-city-districts` expansion (OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`, and `add-city-districts`); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
 - **Date:** 2026-12-31
+- **Content/save versions:** contentVersion `1.1.0` (two districts), save schema version `2` (schema 1 saves migrate on load/import)
 - **Product:** CandyLand — a single-player, SNES-style 2D city RPG / sales-and-risk simulation
 - **Primary platform:** Modern desktop browsers
 - **Spec-time tool baseline:** Node `>=22.20.0`, npm, TypeScript `7.1.x`, Vite `8.4`, Vitest `5.1`, Phaser `4.3` (WebGL), `typescript-eslint >= 8.78.0`
@@ -24,7 +25,7 @@ CandyLand needs a browser-playable foundation for a game that combines:
 
 The first implementation is a **small vertical slice**, not the complete game. It must prove that the chosen architecture supports the tile-based world, canvas menus, simulation rules, browser saves, and future content growth.
 
-The intended outcome is a runnable browser game in which the player can walk around one district, talk to an NPC through a choice-driven dialogue, sell candy, buy replacement stock from a supplier, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, and save/load progress.
+The intended outcome is a runnable browser game in which the player can explore two districts (starting with Downtown and traveling via the City Map to Uptown), talk to NPCs through choice-driven dialogue, sell candy, buy replacement stock from suppliers, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, and save/load progress with schema migrations.
 
 ---
 
@@ -57,7 +58,8 @@ The intended outcome is a runnable browser game in which the player can walk aro
 
 - The first slice targets keyboard + mouse on desktop browsers.
 - The game uses smooth eight-direction movement with four-direction facing for interaction. Diagonal velocity is normalized, and facing prioritizes the horizontal axis on ties.
-- The first slice contains one district, one NPC, one candy type, one supplier, one street-selling interaction, one charity interaction, and basic police logic.
+- The vertical slice shipped with one district; the `add-city-districts` expansion now ships two playable districts (`downtown` and `uptown`) with their own Tiled maps, NPCs, candy, suppliers, charities, modifiers, and deterministic district travel through the pause-menu City Map.
+- `downtown` contains Mara, Sour Strawberry, `candy-wholesaler`, and `city-charity`; `uptown` contains Jules, Salted Caramel, `uptown-supplier`, and `uptown-charity` with higher price/risk modifiers and a demand bonus. Both districts reuse the `street` channel.
 - Global heat is used first. District-specific heat can be added after the core model is proven.
 - Save data is JSON-serializable and versioned from the first save format.
 - `localStorage` is sufficient for the first browser save adapter because MVP save data is small. An IndexedDB adapter can be added behind the same storage port later.
@@ -74,8 +76,10 @@ The intended outcome is a runnable browser game in which the player can walk aro
 - Deterministic seeded RNG (`mulberry32` + deterministic string hashing) with isolated draws
 - Action-based game clock with day rollover
 - Typed/content-validated definitions for districts, NPCs, candy/items, suppliers, channels, charity, skills, dialogue trees with choices/actions, and balance configuration
-- One Tiled district map with collision, spawn point, NPC, charity, and supplier markers
+- Two Tiled district maps (`downtown.tmj` and `uptown.tmj`) with collision, spawn points, NPC, charity, and supplier markers
 - Player movement, normalized diagonal speed, facing rules, collision, camera, and interaction prompts
+- Pause-menu City Map screen and deterministic `TRAVEL_TO_DISTRICT` travel with configured time cost
+- Content-aware save schema v1 → v2 migration for expanded districts/NPCs/channels
 - Dialogue panel with choice nodes and action hooks; a `Sell candy` choice transitions directly to the sale screen
 - HUD with money, heat value + text label, day/time, district name, and interaction prompt
 - Inventory panel
@@ -96,9 +100,9 @@ The intended outcome is a runnable browser game in which the player can walk aro
 
 ### Out of scope for the first slice
 
-- The second district and full city content
+- A third or larger full city content set beyond the two-district `downtown`/`uptown` slice
 - Internet, home, and car sales channels beyond reserved data fields and placeholder types
-- Full skill tree, stats progression, and city map screens
+- Full skill tree and stats progression (the pause-menu City Map screen is implemented as a menu list rather than an overworld city map)
 - NPC schedules, pathfinding, and large crowds
 - Police patrol simulation and investigations
 - Passive heat decay and proactive bribery outside encounters
@@ -206,6 +210,7 @@ candyland/
     assets/
       maps/
         downtown.tmj
+        uptown.tmj
       tilesets/
       sprites/
       audio/
@@ -250,6 +255,7 @@ candyland/
         reputation-system.ts
         progression-system.ts
         time-system.ts
+        travel-system.ts
         npc-system.ts
         channel-system.ts
       content/
@@ -264,7 +270,7 @@ candyland/
         SaveManager.ts
         SaveSlotMetadata.ts
         migrations/
-          migration-registry.ts
+          migration-registry.ts          # includes content-aware 1 -> 2 migration
         serialization.ts
     content/
       content-version.ts
@@ -289,7 +295,8 @@ candyland/
         WorldScene.ts
         UIScene.ts
       world/
-        MapLoader.ts
+        MapLoader.ts                     # relative district-map URL helper + preload
+        district-world.ts                # pure district map/markers/targets builder
         tileset-contract.ts
         placeholder-textures.ts
         PlayerController.ts
@@ -323,11 +330,13 @@ candyland/
         SupplierScreen.ts
         InventoryScreen.ts
         PauseMenuScreen.ts
+        CityMapScreen.ts
         SaveLoadScreen.ts
         PoliceEncounterScreen.ts
         CharityScreen.ts
         ArrestScreen.ts
       selectors/
+        city-map-selectors.ts
         inventory-selectors.ts
         risk-selectors.ts
         dialogue-selectors.ts
@@ -370,7 +379,7 @@ Path aliases should make boundaries explicit:
 - `@ui/*`
 - `@platform/*`
 
-**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
+**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `PreloadScene` queues every configured district map via `queueDistrictMaps`/`getDistrictMapUrl` (relative `assets/maps/<tilemapKey>.tmj`), and `WorldScene` rebuilds the active district map/collision/entities/targets/camera when the player district changes after new game, load, or travel. `src/ui/screens/CityMapScreen.ts` is opened from `PauseMenuScreen` and uses the pause-modal stack; `src/core/save/migrations/migration-registry.ts` exports `MigrationContext`, `migrateV1ToV2`, and the default registry with the `1 -> 2` content-aware backfill migration. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
 
 ---
 
@@ -395,7 +404,7 @@ interface SaveEnvelope {
 }
 ```
 
-- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state.
+- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). The current shipped content version is `1.1.0` (two districts); the current save schema version is `2`. Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state. Schema version `1` saves are migrated to version `2` on load/import using the active content registry (`MigrationContext`) to backfill missing district/NPC/channel runtime entries while preserving existing state/RNG/progress.
 - `saveId` identifies the save content. It is preserved when importing into another slot.
 - On import, the **target slot always wins**: `envelope.slotId` is rewritten to the selected target manual slot before the envelope is written. The exported file's original `slotId` is informational.
 - `playtimeMs` is accumulated by `GameSession` while a session is active and the tab is visible (not while paused on the title, arrested, or hidden). It is carried across loads through the envelope and is not part of `GameState`.
@@ -501,7 +510,7 @@ Important modeling rules:
 - **No `activeDialogue` in `GameState`.** Dialogue traversal and the active dialogue node are UI-local state. Dialogue choices may open screens or dispatch domain commands; active conversations are cancelled when leaving to title/save flows, and saving is only reachable from the pause menu (which cannot open over a blocking dialogue modal). Mid-dialogue save state therefore does not exist.
 - **Player position:** `player.x`/`player.y` are world pixels in map space with a bottom-center (feet) anchor. On load, coordinates outside the district bounds or overlapping a solid tile are replaced with `district.spawnPoint` and a `NotificationRaised` event warns the player.
 - **Initial clock:** day `1`, minutes `480` (`08:00`). Clock selectors format 24-hour `HH:MM` (for example `Day 1 08:00`).
-- **Runtime maps:** `districts`, `npcs`, and `channels` contain entries for every definition in the active content registry, initialized at new game. Each `npcs` entry starts at `relationship: 0`, `interactions: 0`; each `channels` entry starts at `unlocked = definition.unlockedByDefault`, `salesCompleted: 0`. `flags.firstSaleCompleted` and `flags.metSupplier` start `false`; all `stats` counters start at `0`.
+- **Runtime maps:** `districts`, `npcs`, and `channels` contain entries for every definition in the active content registry, initialized at new game. The starting district (`downtown`, first content district) has `visited: true`; the other district (`uptown`) starts `visited: false`. Each `npcs` entry (Mara and Jules) starts at `relationship: 0`, `interactions: 0`; each `channels` entry starts at `unlocked = definition.unlockedByDefault`, `salesCompleted: 0`. `flags.firstSaleCompleted` and `flags.metSupplier` start `false`; all `stats` counters start at `0`.
 - **PRNG implementation:** FNV-1a seed hashing and `mulberry32` MUST use `Math.imul(...)` and `>>> 0` for 32-bit multiplication and wrap-around. Plain JavaScript multiplication overflows 32-bit products above 53 bits and would not match the verified QA seed rolls (`candyland` → `0.155682`, `lucky` → `0.966211`).
 - **Invariants:** `status === 'policeEncounter'` iff `police.encounterId` is defined; `inventory` has no zero/negative entries and holds only `'candy'` and `'consumable'` item stacks; all numeric bounded fields are clamped and integer where specified.
 
@@ -640,6 +649,7 @@ interface BalanceConfig {
   charityTimeCostMinutes: number;     // integer >= 0
   bribeTimeCostMinutes: number;       // integer >= 0
   restTimeCostMinutes: number;        // positive integer
+  travelTimeCostMinutes: number;      // nonnegative integer, default 30
   heatThreshold: number;              // 100 in the slice
   maxReputation: number;              // 100 in the slice
   maxInventoryPerItem: number;        // positive integer, default 30
@@ -687,9 +697,9 @@ interface ContentRegistry {
 
 ### 6.4 Tiled map contract
 
-Maps are authored as Tiled JSON (`.tmj`) under `public/assets/maps/` and loaded with relative URLs.
+Maps are authored as Tiled JSON (`.tmj`) under `public/assets/maps/` and loaded with relative URLs. Each district's `tilemapKey` maps to `assets/maps/<tilemapKey>.tmj` via `getDistrictMapUrl`; `PreloadScene` queues every unique configured district map.
 
-- **File:** `public/assets/maps/downtown.tmj`
+- **Files:** `public/assets/maps/downtown.tmj` (20×12 tiles, bounds `320×192` px, spawn `(80, 96)`) and `public/assets/maps/uptown.tmj` (24×14 tiles, bounds `384×224` px, spawn `(96, 112)`). Each must have a matching `TiledMapContract` in `src/content/dataset.ts`.
 - **Map format:** orthogonal, finite, `renderorder: "right-down"`, `tilewidth: 16`, `tileheight: 16`.
 - **Layers (exact names and order):**
   1. `ground` — tile layer with the visible floor/ground tiles.
@@ -701,9 +711,9 @@ Maps are authored as Tiled JSON (`.tmj`) under `public/assets/maps/` and loaded 
   - `charity` → `InteractionId`
   - `supplier` → `InteractionId`
 - **Embedded tileset only:** `.tmj` must contain an embedded tileset (`tilesets[].source` must be absent; external `.tsx` files are not supported by the loader). Required embedded metadata matches shared constants in `src/game/world/tileset-contract.ts`: `name: "tileset-16"`, `tilewidth: 16`, `tileheight: 16`, `margin: 0`, `spacing: 0`, `tilecount: 64`, `columns: 8`, `imagewidth: 128`, `imageheight: 128` (8×8 tiles, `128×128` px). The tileset `image` must be a non-empty relative path; absolute paths (`/...`) and URL schemes (`https:`, `file:`, etc.) are rejected by content validation. `tileset-contract.ts` contains only pure constants and MUST have zero Phaser/DOM imports so Node content tests can import it safely.
-- **Placeholder texture coupling:** MVP generates a runtime canvas texture under the exact key `tileset-16` with the dimensions above. Runtime Phaser texture generation lives in the separate `src/game/world/placeholder-textures.ts` module (invoked by `BootScene`), never in `tileset-contract.ts`; `MapLoader` loads the map from relative URL `assets/maps/downtown.tmj` and calls `map.addTilesetImage('tileset-16', 'tileset-16')`. A future real tileset PNG replaces the generated texture under the same key/path (`assets/tilesets/tileset-16.png`) without changing map metadata.
-- **Node tests:** tests under `tests/content/` and `tests/helpers/` (outside `src/core/`) read `.tmj` with `node:fs` and validate layers, classes, `contentId` references, tile size, and embedded-tileset metadata. Those tests import only `tileset-contract.ts` and never the Phaser runtime module. The shipped `public/assets/maps/downtown.tmj` and runtime map contract in `src/content/dataset.ts` are kept identical for layers/markers/collision and bounds.
-- **Simulation-core hook:** during `add-simulation-core`, the content dataset supplies a pure Tiled-shaped map contract that content validation checks (layers, markers, collision, embedded tileset, references) and `ContentRegistry.isWalkable` reads. `add-world-exploration` authors `public/assets/maps/downtown.tmj` and connects the same contract validation to the `.tmj` file tests.
+- **Placeholder texture coupling:** MVP generates a runtime canvas texture under the exact key `tileset-16` with the dimensions above. Runtime Phaser texture generation lives in the separate `src/game/world/placeholder-textures.ts` module (invoked by `BootScene`), never in `tileset-contract.ts`; `MapLoader` creates each district map by key (`assets/maps/<tilemapKey>.tmj`) and calls `map.addTilesetImage('tileset-16', 'tileset-16')`. A future real tileset PNG replaces the generated texture under the same key/path (`assets/tilesets/tileset-16.png`) without changing map metadata. NPC sprite keys (including `npc-jules`) are passed to placeholder texture generation from the content registry; `WorldScene` rebuilds and disposes map layers/entity sprites/controllers/interaction targets when switching districts.
+- **Node tests:** tests under `tests/content/`, `tests/game/`, and `tests/helpers/` (outside `src/core/`) read `.tmj` with `node:fs` and validate layers, classes, `contentId` references, tile size, embedded-tileset metadata, parity between shipped `.tmj` and `src/content/dataset.ts`, and collision/marker helpers for both districts. Those tests import only `tileset-contract.ts` (or pure map/world helpers) and never the Phaser runtime module `placeholder-textures.ts`; no runtime loader imports `placeholder-textures` in Node tests. The shipped `public/assets/maps/downtown.tmj` and `public/assets/maps/uptown.tmj` stay structurally identical to their dataset map contracts for layers/markers/collision and bounds.
+- **Simulation-core hook:** the content dataset supplies pure Tiled-shaped map contracts that content validation checks (layers, markers, collision, embedded tileset, references) and `ContentRegistry.isWalkable` reads. Both shipped `.tmj` files are validated independently and together, and `PreloadScene` preloads every configured district map from relative URLs; the production build contains both map assets.
 
 ### 6.5 Content validation
 
@@ -753,7 +763,8 @@ There are two kinds of failure:
 - `OFFER_BRIBE` — `{}` (only in `policeEncounter`, affordability checked)
 - `ACCEPT_ARREST` — `{}` (only in `policeEncounter`)
 - `REST_OR_ADVANCE_TIME` — `{}` (advances by configured cost; triggers day rollover)
-- Reserved future commands: `USE_ITEM`, `LEARN_SKILL`, `TRAVEL_TO_DISTRICT`, `UNLOCK_CHANNEL`
+- `TRAVEL_TO_DISTRICT` — `{ districtId }` (playing-only, destination must exist and differ from the current district; moves to the destination spawn facing `down`, marks it visited, advances `travelTimeCostMinutes`, emits `DistrictTraveled` then `ClockAdvanced`, consumes no RNG)
+- Reserved future commands: `USE_ITEM`, `LEARN_SKILL`, `UNLOCK_CHANNEL`
 
 `RESOLVE_POLICE_ENCOUNTER` is retired; its ambiguity is replaced by `OFFER_BRIBE` and `ACCEPT_ARREST`.
 
@@ -808,6 +819,7 @@ Core transitions return events; there is no persisted `eventLog`.
 - `PlayerArrested`
 - `CharityDonated`
 - `ChannelUnlocked`
+- `DistrictTraveled` (`fromDistrictId`, `toDistrictId`)
 - `NotificationRaised`
 
 Events are used by the UI, audio manager, tests, and future analytics. `GameSaved`/`GameLoaded` are emitted by session operations, not by the pure simulation transition. Dialogue UI events are UI-local.
@@ -892,20 +904,21 @@ These concrete defaults live in `balance-config.ts`/content and are asserted by 
 |---|---|
 | Starting money / heat / reputation | `30` / `0` / `0` |
 | Starting clock | day `1`, `480` minutes (`08:00`) |
+| Starting district | `downtown` (`visited: true`); `uptown` starts `visited: false` |
 | Starting candy | `sour-strawberry`, quantity `10` |
-| Candy `basePrice` / `baseRisk` / tags | `7` / `1` / `["fruity", "sour"]` |
-| District multipliers / demand bonus | `1.0` / `1.0` / `0` |
-| NPC preferences | `priceMultiplier: 1.0`, `trustBonus: 0`, `candyTags: ["fruity"]` |
-| Street channel | `mode: active`, price `1.0`, risk `1.0`, successBonus `0` |
+| Candy `basePrice` / `baseRisk` / tags | Downtown `sour-strawberry`: `7` / `1` / `["fruity", "sour"]`; Uptown `salted-caramel`: `9` / `2` / `["rich", "sweet"]` |
+| District multipliers / demand bonus | Downtown `1.0` / `1.0` / `0`; Uptown `1.25` / `1.2` / `0.05` |
+| NPC preferences | Mara: `priceMultiplier: 1.0`, `trustBonus: 0`, `candyTags: ["fruity"]`; Jules: `1.0`, `0`, `["rich", "sweet"]` |
+| Street channel | `mode: active`, price `1.0`, risk `1.0`, successBonus `0` (shared by both districts) |
 | `baseSaleSuccess` / `tagAffinityBonus` | `0.65` / `0.05` |
 | `heatPenaltyPerHeatPoint` / `quantityPenaltyPerUnit` | `0.002` / `0` |
 | `minSuccessChance` / `maxSuccessChance` | `0.1` / `0.95` |
 | `baseTransactionRisk` / `rejectedSaleRiskMultiplier` | `1` / `0.5` |
-| Supplier unit cost / max stock | `2` / `30` |
+| Supplier unit cost / max stock | `candy-wholesaler` (Sour Strawberry): `2` / `30`; `uptown-supplier` (Salted Caramel): `3` / `30` |
 | `maxInventoryPerItem` | `30` |
 | Charity `moneyPerHeatPoint` / `moneyPerReputationPoint` / `minDonation` | `1` / `5` / `5` |
 | Bribe cost / successChance / heatReduction | `25` / `0.5` / `60` |
-| Time costs: sale / restock / charity / bribe / rest | `10` / `5` / `5` / `5` / `60` min |
+| Time costs: sale / restock / charity / bribe / rest / travel | `10` / `5` / `5` / `5` / `60` / `30` min |
 | Heat threshold / max reputation | `100` / `100` |
 
 QA seeds under this configuration (first sale attempt, 70% success chance at heat 0): `candyland` → success (`0.1557 < 0.70`); `lucky` → rejection (`0.9662 >= 0.70`).
@@ -919,6 +932,7 @@ QA seeds under this configuration (first sale attempt, 70% success chance at hea
   - `DONATE_CHARITY`: `charityTimeCostMinutes` (5)
   - `OFFER_BRIBE`: `bribeTimeCostMinutes` (5)
   - `REST_OR_ADVANCE_TIME`: `restTimeCostMinutes` (60)
+  - `TRAVEL_TO_DISTRICT`: `travelTimeCostMinutes` (30)
 - Rollover: `total = clock.minutes + cost`; `clock.day += Math.floor(total / 1440)`; `clock.minutes = total % 1440`.
 - Frame sync commands never advance time.
 - Same seed + same valid command sequence always yields identical `clock.day` and `clock.minutes`.
@@ -967,6 +981,12 @@ reputationGained = min(
 - Because of floor arithmetic, splitting a sum into multiple donations never yields more heat reduction or reputation than donating the sum at once: `floor(a/d) + floor(b/d) <= floor((a+b)/d)`. Example: two `$5` donations give `-10` heat and `+2` reputation; one `$10` donation gives `-10` heat and `+2` reputation. Strict subadditivity case: two `$8` donations give `-16` heat and `+2` reputation (`1 + 1`), while one `$16` donation gives `-16` heat and `+3` reputation (`floor(16 / 5) = 3`). Donating `$1` is rejected by `minDonation`.
 - Reputation is an integer clamped to `0..100`. In the vertical slice it is tracked and displayed but does not alter prices or NPC trust; future content may use it.
 
+### 7.7 District travel rule
+
+- `TRAVEL_TO_DISTRICT` is valid only while `status === 'playing'`; police encounter/arrest gates block it like all other run actions. It also rejects unknown district IDs and the current district without changing state, clock, RNG, or visited flags.
+- Valid travel clones state, sets `player.districtId` to the target, moves the player to the district's `spawnPoint`, sets facing `down`, sets `districts[target].visited = true`, and advances the clock by `balance.travelTimeCostMinutes` (default `30`, nonnegative integer, validated by content validation). It emits `DistrictTraveled` followed by `ClockAdvanced`, consumes no RNG draws, and changes no money, heat, reputation, inventory, or NPC/channel runtime values.
+- Travel crossing midnight rolls over days normally and therefore triggers the existing day-rollover autosave when playing. Travel is a domain command, so replay determinism and save/load restoration include it. Gameplay rules stay in core/UI; the world layer only renders the active district and forwards interaction IDs.
+
 ---
 
 ## 8. Simulation systems
@@ -983,6 +1003,7 @@ reputationGained = min(
 | Channels | Unlock requirements and channel-specific price/risk/success modifiers, reserved passive fields |
 | Progression | XP, levels, skill points, skill effects, stats (types reserved; formulas support `skillBonus`) |
 | Time | Action-based day/minute advancement and rollover |
+| Travel | Deterministic district travel validation, spawn placement, visited flag, travel time cost, events |
 | NPC | Relationship, trust/preferences, interaction counts, future schedules |
 | Save | Envelope serialization, slot metadata, validation, migrations, import/export, corrupt-slot isolation |
 | Content | Lookup and validation of immutable definitions, balance, and map marker references |
@@ -996,10 +1017,10 @@ Systems are small functions/modules rather than one large `GameState` class. The
 ### 9.1 Scenes
 
 - **BootScene:** Configure pixel rendering, WebGL checks, and generate any required placeholder textures (including the `tileset-16` texture matching the Tiled contract).
-- **PreloadScene:** Load Tiled maps and bitmap font (`tileset-16` runtime texture via Boot), sprites, and audio using relative asset URLs (`assets/...`, never leading-slash `/assets/...`); show a loading bar.
+- **PreloadScene:** Loads every configured district Tiled map via the pure relative URL helper (`assets/maps/<tilemapKey>.tmj`, never leading-slash `/assets/...`) plus the bitmap font (`tileset-16` runtime texture via Boot) using relative asset URLs; show a loading bar.
 - **MainMenuScene:** Title screen with New Game, Continue, and Load Game (no settings placeholder in the slice). This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only canvas seed input is shown when `import.meta.env.DEV`).
-- **WorldScene:** Renders the district tilemap, player, NPCs, supplier, charity point, collision, and camera, and emits interaction prompt changes (`candyland:prompt-changed`) for the HUD; the prompt is drawn by the HUD, not world-space text.
-- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals, toasts, and save/load screens.
+- **WorldScene:** Builds/rebuilds the active district from state/content via pure `buildDistrictWorld` (tilemap, player, NPCs, supplier, charity, collision, interaction targets, camera bounds). On new game, load, or travel it disposes prior map layers/entities/controllers/subscriptions, creates destination entities and prompts, and emits interaction prompt changes (`candyland:prompt-changed`) for the HUD; the prompt is drawn by the HUD, not world-space text. It also re-syncs on scene resume.
+- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals (including City Map), toasts, and save/load screens. After successful travel dispatch it closes City Map and Pause only on success and refreshes both HUD and world; on rejection it keeps the map open with a readable error. Travel feedback adds a toast and confirm tone.
 
 The UI scene must not duplicate simulation rules. It renders view models and dispatches commands/session operations.
 
@@ -1030,7 +1051,7 @@ The first version builds a small reusable toolkit instead of creating every menu
 - `Label` and bitmap-font typography helpers
 - `ProgressBar` for heat, XP, and health-like meters
 - `QuantitySelector`
-- `ListView` for inventory, save slots, and dialogue choices
+- `ListView` for inventory, save slots, dialogue choices, and City Map district rows (current/visited badges, disabled current district)
 - `Modal` with focus trapping and input blocking on a modal stack (`src/ui/ModalStack.ts` stores previous focus tokens so closing a modal restores focus to the control/screen underneath)
 - `Toast` plus the pure `ToastQueue` presenter for transient feedback
 - `TextInput` canvas field for numeric charity entry and the DEV-only seed override
@@ -1055,14 +1076,14 @@ The theme centralizes palette colors, bitmap font key/sizes, border thickness, s
 
 | Context | `Escape` | `Enter`/`E`/`Space` | `P` | `I`/`Tab` |
 |---|---|---|---|---|
-| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load) | Close/cancel top modal (skips dialogue actions) | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
+| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load, City Map) | Close/cancel top modal (skips dialogue actions); City Map Escape returns to Pause | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
 | Pause menu open | Close pause and resume | Activate focused control | Close pause and resume | Ignored |
 | Police encounter modal open | Ignored (must resolve via Bribe or Accept Arrest; never opens Pause) | Activate focused control (Bribe/Accept Arrest) | Ignored | Ignored |
 | No modal, `status === 'playing'` | Open pause menu | World Interact | Open pause menu | Toggle inventory screen |
 | Title screen | Ignored | Activate focused title action | Ignored | Ignored |
 | Arrest screen (`status === 'arrested'`) | Ignored | Activate focused arrest action (Load Game/New Game) | Ignored | Ignored |
 
-- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. `Escape` never dismisses the police encounter or arrest screen.
+- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. City Map is a modal pushed on top of Pause from the `City Map` pause-menu button; `Escape` closes only City Map back to Pause, and no new global hotkey or input-precedence rule is added. `Escape` never dismisses the police encounter or arrest screen.
 - `P` opens or closes Pause only with an empty modal stack in `playing`; it is ignored in dialogue, all other modals, `policeEncounter`, title, and `arrested`.
 - `I`/`Tab` toggles the inventory screen only while `status === 'playing'` with no blocking modal; it is ignored inside dialogue, all other modals, `policeEncounter`, title, and `arrested`.
 - Action keys are edge-triggered (`JustDown`) and consumed by the active context. After a modal/dialogue closes, a short input suppression (`150 ms` or until key-up) prevents the closing key press from re-triggering world Interact on a nearby NPC.
@@ -1128,7 +1149,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 - **Can save:** `canSave(state)` is true only when `status === 'playing'`. Manual save is blocked in `policeEncounter` and `arrested`.
 - **Manual save:** writes envelope to selected manual slot. If the slot is occupied, the UI requires explicit overwrite confirmation; the saved envelope gets a new `saveId`, current `savedAt`, and accumulated `playtimeMs`.
-- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, restock, donation, or successful bribe) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
+- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, restock, donation, successful bribe, or valid district travel) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
 - **Load:** reads, validates, migrates if supported, validates content references, sanitizes position (out-of-bounds/solid → spawn fallback), restores state and accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
 - **Delete:** deletes a slot after explicit confirmation; other slots are unaffected.
 - **Continue:** selects the most recent valid save across all fixed slots by highest `savedAt`; corrupt/invalid slots are ignored. Ties on equal `savedAt` are broken deterministically by slot priority `slot-1` > `slot-2` > `slot-3` > `autosave`. If no valid save exists, Continue is disabled/shows an empty-state message.
@@ -1141,6 +1162,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 ### 10.3 Migrations
 
 `schemaVersion` lives on the save envelope only. Each migration transforms version `n` to `n + 1` atomically for envelope metadata and state, with a test from the previous version. Unsupported future versions are rejected without modifying the stored save. During early development, breaking save changes are expected, but the migration mechanism exists from the first persisted format.
+
+**Schema v2 (`add-city-districts`):** `CURRENT_SCHEMA_VERSION` is `2`. Migration functions receive a `MigrationContext` containing the active `ContentRegistry`, and `SaveManager` passes its injected content on both load and import. The default `1 -> 2` migration (`migrateV1ToV2`, registered in `defaultMigrationRegistry`) clones the envelope, backfills missing runtime entries for every content district (`{ visited: false }`), NPC (`{ relationship: 0, interactions: 0 }`), and channel (`{ unlocked: definition.unlockedByDefault, salesCompleted: 0 }`) while preserving all existing entries/progress/RNG and leaving unknown entries for post-migration validation to reject. `SaveEnvelope` remains the sole owner of `schemaVersion`; `GameState` has no `schemaVersion`. Legacy version 1 slot exports preserve raw stored envelope data; active-session export emits schema version 2. Old-schema `listSlots` metadata still reports the stored schema version before load migration.
 
 ---
 
@@ -1199,8 +1222,10 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - Successful/failed/unaffordable bribe; `ACCEPT_ARREST`; post-bribe heat `< 100`; no money deduction on failed bribe; `stats.bribesAttempted`
 - Charity validation, integer formulas, strict split-donation scenario (`$8 + $8` gives +2 reputation vs `$16` gives +3; both reduce heat by 16), reputation clamp, `stats.totalDonated`
 - Action-based clock advancement and day rollover
-- Autosave trigger from any valid command that increments `clock.day` while playing (including a non-rest sale crossing midnight), never in `policeEncounter`/`arrested`
-- Save eligibility (blocked in encounter/arrested), Continue selection with timestamp tie-break, migration behavior, content/version validation, out-of-bounds position fallback
+- Deterministic `TRAVEL_TO_DISTRICT`: successful spawn/facing/visited/time/events, invalid unknown/same/blocked-status isolation, RNG isolation, time rollover, autosave eligibility, replay determinism, and save/load restoration in Uptown
+- Autosave trigger from any valid command that increments `clock.day` while playing (including a non-rest sale or travel crossing midnight), never in `policeEncounter`/`arrested`
+- Save eligibility (blocked in encounter/arrested), Continue selection with timestamp tie-break, schema v1→v2 content-aware migration on load and import (real legacy fixture, backfill defaults, preserved progress/RNG/saveId/target slot), corrupt/future rejection, content/version validation, out-of-bounds position fallback
+- Shipped two-district content/map validation and Uptown rejection cases; map URL helper/preload list; pure district-world markers/collision/targets; City Map selector/HUD district updates
 - Seeded RNG reproducibility (including documented seed rolls `0.155682`/`0.966211`) and RNG isolation for invalid commands
 
 **Content validation tests**
@@ -1235,7 +1260,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 ### Manual browser verification
 
-> **Container note (2026-12-31):** this checklist was authored and automated verification (test/typecheck/lint/boundaries/build/OpenSpec validation) was run locally, but a browser binary is not installed in the agent container. Live browser execution of the steps below remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`.
+> **Container note (2026-12-31):** this checklist (extended for the `add-city-districts` second district, City Map travel, and schema v2 migration) was verified with automated test/typecheck/lint/boundary/build/OpenSpec-validation checks locally, but a browser binary is not installed in the agent container. Live browser execution (including both maps under a nested subpath, City Map travel, Uptown interactions, and v1→v2 browser save migration) remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`. Docker CLI is also unavailable in the agent container, so Dockerfile/compose validation is static only.
 
 - `npm run dev` starts the game locally (binding `0.0.0.0` in the container).
 - `npm run build` produces a static `dist/` bundle.
@@ -1361,6 +1386,12 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 **When** the game starts,  
 **Then** startup validation fails with a readable error listing the issues, and no playable session starts.
 
+### AC19: City Map travel and second district (add-city-districts)
+
+**Given** the player is in `downtown` and opens `City Map` from the pause menu,
+**When** they confirm travel to `uptown`,
+**Then** `TRAVEL_TO_DISTRICT` validates and resolves deterministically with no RNG draw, places the player at Uptown's spawn facing down, marks Uptown visited, advances the clock by `travelTimeCostMinutes` (30), emits `DistrictTraveled` and `ClockAdvanced`, closes City Map and Pause only after success, renders Uptown's map/NPC/supplier/charity entities, and updates the HUD to `Uptown`; current-district selects/cancels and blocked/unknown travel leave state/time/RNG unchanged, and schema v1 saves continue via content-aware v2 migration.
+
 ### AC-to-capability mapping
 
 | AC | Primary capability/capability area | Owning change |
@@ -1382,7 +1413,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 | AC15 | Boundary tooling | `bootstrap-project` |
 | AC16 | `game-shell` | `bootstrap-project` (WebGL/boot), `add-canvas-ui-and-saves` (audio/static verification) |
 | AC17 | `inventory-management` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
-| AC18 | `simulation-core`, `game-shell` | `add-simulation-core` (validation), `add-canvas-ui-and-saves` (error screen) |
+| AC18 | `simulation-core`, `game-shell` | `add-simulation-core` (validation), `add-canvas-ui-and-saves` (error screen), `add-city-districts` (two-map validation) |
+| AC19 | `city-districts` | `add-city-districts` |
 
 ---
 
@@ -1460,11 +1492,29 @@ The original oversized single change was split into four sequential OpenSpec cha
 
 **Exit criteria**
 
-- AC1–AC18 pass or have documented exceptions.
+- AC1–AC18 pass or have documented exceptions (and AC19 is added by `add-city-districts`).
 - Production build works under a nested subpath with WebGL fallback and audio gesture behavior.
 - `README.md`, `NOTES.md`, `docs/architecture.md`, and `AGENTS.md` reflect the implemented architecture.
 
 **Status:** Implemented; automated verification passes. Host/manual browser checklist execution is pending because the agent container has no browser binary (recorded in `docs/qa/vertical-slice-checklist.md`).
+
+### Change 5 — `add-city-districts`
+
+**Deliverables**
+
+- Uptown content/map (`public/assets/maps/uptown.tmj` 24×14, district multipliers `1.25`/`1.2`/`0.05`, Salted Caramel, Jules dialogue, `uptown-supplier`, `uptown-charity`, content version `1.1.0`)
+- `travelTimeCostMinutes` balance config (default `30`), deterministic `TRAVEL_TO_DISTRICT` command and `DistrictTraveled` event, no RNG draws
+- Save schema v2, `MigrationContext` carrying active `ContentRegistry`, default content-aware `1 -> 2` migration and real v1 fixture load/import tests
+- Multi-map relative URL preload for all districts, `WorldScene` district rebuild/disposal, pure `buildDistrictWorld` helpers and built output containing both `.tmj` assets
+- Pause-menu `City Map` entry, `CityMapScreen`, pure City Map selectors, UIScene travel dispatch/feedback, HUD/title/save behavior in Uptown
+- Updated architecture/NOTES/README/AGENTS/QA docs, automated checks, and documented host/manual QA skip notes
+
+**Exit criteria**
+
+- `npm run test`, `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`, `npm run build`, and `npx openspec validate add-city-districts --strict` pass.
+- Host/manual browser checks (both maps under nested subpath, City Map travel interactions, visual checks, browser saves) remain pending/skipped in the agent container because no browser binary exists; Docker-level checks are skipped because the `docker` CLI is unavailable.
+
+**Status:** Implemented; automated verification passes. Host/manual browser QA pending per the QA checklist; archive after review.
 
 ---
 
@@ -1511,3 +1561,4 @@ The original oversized single change was split into four sequential OpenSpec cha
 - **2026-12-31:** Split the oversized `add-vertical-slice` plan into `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, and `add-canvas-ui-and-saves`.
 - **2026-12-31:** Applied architecture critique Round 2 follow-ups: standardized autosave on any valid day-incrementing domain command while playing; corrected charity worked-example math (`$8 + $8` vs `$16`) and strict subadditivity test; clarified storage-unavailable degradation (slot actions require storage; active-session export remains available); split pure tileset constants from Phaser placeholder texture generation; specified exact NPC/flag/stat deltas, `P` and `I`/`Tab` input precedence, `transition` dependencies narrowed to `{ content }`, deterministic Continue tie-breaker and autosave-row actions, combined `InteractionId` uniqueness with deferred `key` item kind, Docker Node version assertion and staged `PreloadScene` assets, and `Math.imul`/`>>> 0` RNG guidance.
 - **2026-12-31:** Implemented the complete vertical slice (`bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`): bitmap font + 640×360 UI/modal stack, central input precedence and suppression, title/HUD/dialogue/all screens, localStorage adapter and browser file picker/download, gesture-gated audio, startup content-validation error screen, and automated selector/controller/storage/audio/input tests. No new npm/runtime dependencies or container changes were required. Host/manual browser QA was not executable in the agent container (no browser binary) and remains recorded as pending in the QA checklist.
+- **2026-12-31:** Implemented `add-city-districts`: second district `uptown` (24×14 Tiled map, Uptown modifiers, Salted Caramel/Jules/uptown-supplier/uptown-charity, content `1.1.0`), deterministic `TRAVEL_TO_DISTRICT` with 30-minute `travelTimeCostMinutes` and `DistrictTraveled` event, save schema v2 with content-aware v1→v2 runtime backfill, multi-map preload and WorldScene rebuild via pure district-world helpers, pause-menu City Map screen/selectors and travel dispatch/feedback, schema/migration/travel/UI/map tests, and synchronized docs/QA. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.

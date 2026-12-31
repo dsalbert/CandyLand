@@ -9,6 +9,7 @@ import type {
   SellCandyCommand,
   SetPlayerFacingCommand,
   SyncPlayerTransformCommand,
+  TravelToDistrictCommand,
 } from '@core/commands/Command';
 import type { CommandResult } from '@core/engine/CommandResult';
 import { commandError } from '@core/engine/CommandResult';
@@ -20,6 +21,7 @@ import { donateCharityHandler } from '@core/systems/charity-system';
 import { acceptArrestHandler, offerBribeHandler } from '@core/systems/police-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
+import { travelToDistrictHandler } from '@core/systems/travel-system';
 import {
   advanceStateClock,
   getActionTimeCostMinutes,
@@ -36,6 +38,7 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
   'OFFER_BRIBE',
   'ACCEPT_ARREST',
   'REST_OR_ADVANCE_TIME',
+  'TRAVEL_TO_DISTRICT',
   'SYNC_PLAYER_TRANSFORM',
   'SET_PLAYER_FACING',
 ]);
@@ -154,6 +157,8 @@ export function transition(
       return acceptArrestHandler(state, command as AcceptArrestCommand, content);
     case 'REST_OR_ADVANCE_TIME':
       return restOrAdvanceTimeHandler(state, command as RestOrAdvanceTimeCommand, content);
+    case 'TRAVEL_TO_DISTRICT':
+      return travelToDistrictHandler(state, command as TravelToDistrictCommand, content);
     case 'SYNC_PLAYER_TRANSFORM':
       return syncPlayerTransformHandler(state, command as SyncPlayerTransformCommand);
     case 'SET_PLAYER_FACING':

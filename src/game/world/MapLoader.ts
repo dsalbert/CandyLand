@@ -2,8 +2,16 @@ import type Phaser from 'phaser';
 import { TILESET_KEY } from './tileset-contract';
 
 /** Relative URLs only: the build must work from nested subpaths. */
+export const DISTRICT_MAP_DIRECTORY = 'assets/maps';
 export const WORLD_MAP_KEY = 'downtown';
-export const WORLD_MAP_URL = 'assets/maps/downtown.tmj';
+export const WORLD_MAP_URL = `${DISTRICT_MAP_DIRECTORY}/${WORLD_MAP_KEY}.tmj`;
+
+/** Pure relative URL mapping for a district's Tiled map key. */
+export function getDistrictMapUrl(tilemapKey: string): string {
+  return `${DISTRICT_MAP_DIRECTORY}/${tilemapKey}.tmj`;
+}
+
+export const districtMapUrl = getDistrictMapUrl;
 
 export interface LoadedWorldMap {
   map: Phaser.Tilemaps.Tilemap;
@@ -15,9 +23,22 @@ export interface LoadedWorldMap {
 export function queueWorldMap(
   scene: Phaser.Scene,
   key = WORLD_MAP_KEY,
-  url = WORLD_MAP_URL,
+  url = getDistrictMapUrl(key),
 ): void {
   scene.load.tilemapTiledJSON(key, url);
+}
+
+/** Queues one relative Tiled map load per unique configured district map key. */
+export function queueDistrictMaps(
+  scene: Phaser.Scene,
+  districts: readonly { tilemapKey: string }[],
+): void {
+  const queued = new Set<string>();
+  for (const district of districts) {
+    if (!district.tilemapKey || queued.has(district.tilemapKey)) continue;
+    queued.add(district.tilemapKey);
+    queueWorldMap(scene, district.tilemapKey, getDistrictMapUrl(district.tilemapKey));
+  }
 }
 
 export function createWorldMap(

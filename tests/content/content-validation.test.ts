@@ -30,21 +30,50 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
+    expect(CONTENT_VERSION).toBe('1.1.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
+    expect(registry.version).toBe('1.1.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
       baseRisk: 1,
       tags: ['fruity', 'sour'],
     });
+    expect(registry.getCandy(itemId('salted-caramel'))).toMatchObject({
+      name: 'Salted Caramel',
+      basePrice: 9,
+      baseRisk: 2,
+      tags: ['rich', 'sweet'],
+    });
+    expect(registry.listDistricts().map((district) => district.name)).toEqual([
+      'Downtown',
+      'Uptown',
+    ]);
     expect(registry.getDistrict(registry.listDistricts()[0]!.id).name).toBe('Downtown');
+    expect(registry.getDistrict(registry.listDistricts()[1]!.id)).toMatchObject({
+      id: 'uptown',
+      name: 'Uptown',
+      tilemapKey: 'uptown',
+      spawnPoint: { x: 96, y: 112 },
+      bounds: { widthPx: 384, heightPx: 224 },
+      priceMultiplier: 1.25,
+      riskMultiplier: 1.2,
+      demandBonus: 0.05,
+      npcIds: ['jules'],
+      interactionIds: ['uptown-charity', 'uptown-supplier'],
+    });
     expect(registry.getSupplier(interactionId('candy-wholesaler'))).toMatchObject({
       unitCost: 2,
       maxStock: 30,
       candyId: 'sour-strawberry',
     });
+    expect(registry.getSupplier(interactionId('uptown-supplier'))).toMatchObject({
+      name: 'Uptown Supplier',
+      candyId: 'salted-caramel',
+    });
     expect(registry.getCharity(interactionId('city-charity')).name).toBe('City Charity');
+    expect(registry.getCharity(interactionId('uptown-charity')).name).toBe('Uptown Charity');
     expect(registry.getChannel(channelId('street'))).toMatchObject({
       mode: 'active',
       unlockedByDefault: true,
@@ -55,6 +84,13 @@ describe('content dataset and registry', () => {
     const tree = registry.getDialogueTree(registry.getNpc(npcId('mara')).dialogueTreeId);
     const labels = tree.nodes[tree.startNodeId]!.choices!.map((choice) => choice.label);
     expect(labels).toEqual(expect.arrayContaining(['Sell candy', 'Talk', 'Leave']));
+    const jules = registry.getNpc(npcId('jules'));
+    expect(jules).toMatchObject({ name: 'Jules', spriteKey: 'npc-jules' });
+    const julesTree = registry.getDialogueTree(jules.dialogueTreeId);
+    const julesLabels = julesTree.nodes[julesTree.startNodeId]!.choices!.map(
+      (choice) => choice.label,
+    );
+    expect(julesLabels).toEqual(['Sell candy', 'Talk', 'Leave']);
     expect(registry.balance).toMatchObject({
       baseSaleSuccess: 0.65,
       tagAffinityBonus: 0.05,
@@ -64,6 +100,7 @@ describe('content dataset and registry', () => {
       maxSuccessChance: 0.95,
       baseTransactionRisk: 1,
       rejectedSaleRiskMultiplier: 0.5,
+      travelTimeCostMinutes: 30,
       heatThreshold: 100,
       maxReputation: 100,
       maxInventoryPerItem: 30,
@@ -297,6 +334,23 @@ describe('balance, numeric ranges, and initial state validation', () => {
     const initialMoney = cloneDataset();
     initialMoney.balance.initial.money = -1;
     expectIssue(initialMoney, /initial\.money/);
+
+    const negativeTravel = cloneDataset();
+    negativeTravel.balance.travelTimeCostMinutes = -1;
+    expectIssue(negativeTravel, /travelTimeCostMinutes/);
+
+    const fractionalTravel = cloneDataset();
+    fractionalTravel.balance.travelTimeCostMinutes = 12.5;
+    expectIssue(fractionalTravel, /travelTimeCostMinutes.*integer/);
+
+    const missingTravel = cloneDataset();
+    delete (missingTravel.balance as Partial<typeof missingTravel.balance>)
+      .travelTimeCostMinutes;
+    expectIssue(missingTravel, /travelTimeCostMinutes/);
+
+    const zeroTravel = cloneDataset();
+    zeroTravel.balance.travelTimeCostMinutes = 0;
+    expect(validateContent(zeroTravel)).toEqual([]);
   });
 
   it('rejects invalid item, skill, district, NPC, channel, and supplier values', () => {

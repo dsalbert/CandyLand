@@ -10,6 +10,8 @@ import {
   interactionId,
   itemId,
   npcId as makeNpcId,
+  type DistrictId,
+  type ItemId,
 } from '@core/types/ids';
 import { downloadJsonFile } from '@platform/browser/download-file';
 import { isBrowserDocumentHidden } from '@platform/browser/visibility';
@@ -27,7 +29,6 @@ import type { WorldScene } from './WorldScene';
 import { ModalStack, type ModalEntry, type ModalKind } from '@ui/ModalStack';
 import { DialogueController } from '@ui/DialogueController';
 import { ToastQueue, type ToastKind } from '@ui/ToastQueue';
-import { selectDefaultSaleCandyId } from '@ui/selectors/sale-selectors';
 import { HudScreen } from '@ui/screens/HudScreen';
 import { DialogueScreen } from '@ui/screens/DialogueScreen';
 import { SaleScreen } from '@ui/screens/SaleScreen';
@@ -35,6 +36,7 @@ import { SupplierScreen } from '@ui/screens/SupplierScreen';
 import { InventoryScreen } from '@ui/screens/InventoryScreen';
 import { CharityScreen } from '@ui/screens/CharityScreen';
 import { PauseMenuScreen } from '@ui/screens/PauseMenuScreen';
+import { CityMapScreen } from '@ui/screens/CityMapScreen';
 import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
 import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
 import { ArrestScreen } from '@ui/screens/ArrestScreen';
@@ -439,7 +441,8 @@ export class UIScene extends Phaser.Scene {
       npcId: npc,
       content: this.content,
       getState: () => this.store.getState(),
-      onConfirm: (quantity) => this.confirmSale(channel, npc, quantity),
+      onConfirm: (candyId, quantity) =>
+        this.confirmSale(channel, npc, candyId, quantity),
       onClose: () => this.cancelAndCloseTop(),
     });
   }
@@ -447,10 +450,9 @@ export class UIScene extends Phaser.Scene {
   private async confirmSale(
     channel: ReturnType<typeof makeChannelId>,
     npc: ReturnType<typeof makeNpcId>,
+    candyId: ItemId,
     quantity: number,
   ): Promise<string | undefined> {
-    const candyId = selectDefaultSaleCandyId(this.content);
-    if (!candyId) return 'No candy is available to sell.';
     const result = await this.dispatchDomain({
       type: 'SELL_CANDY',
       candyId,
@@ -535,12 +537,42 @@ export class UIScene extends Phaser.Scene {
       canSave: this.store.canSave(),
       muted: this.audio.isMuted(),
       onResume: () => this.cancelAndCloseTop(),
+      onCityMap: () => this.openCityMapScreen(),
       onSaveGame: () => this.openSaveLoadScreen(true),
       onLoadGame: () => this.openSaveLoadScreen(true),
       onToggleMute: () => this.audio.toggleMute(),
       onReturnToTitle: () => this.returnToTitle(),
     });
     this.pushModal('pause', 'pause', screen);
+  }
+
+  private openCityMapScreen(): void {
+    if (this.modalStack.topKind() !== 'pause') return;
+    const screen = new CityMapScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onTravel: (districtId) => this.confirmTravel(districtId),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('cityMap', 'city-map', screen);
+  }
+
+  private async confirmTravel(
+    districtId: DistrictId,
+  ): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'TRAVEL_TO_DISTRICT',
+      districtId,
+    });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    // Close City Map and its parent Pause only after successful travel.
+    if (this.modalStack.topKind() === 'cityMap') this.closeTopModal();
+    if (this.modalStack.topKind() === 'pause') this.closeTopModal();
+    this.syncStatusScreens();
+    const world = this.scene.get('WorldScene') as WorldScene;
+    world.syncFromState?.();
+    return undefined;
   }
 
   private openSaveLoadScreen(allowSave: boolean): void {
@@ -709,6 +741,17 @@ export class UIScene extends Phaser.Scene {
       case 'ChannelUnlocked':
         this.enqueueToast('New sales channel unlocked.', 'info');
         break;
+      case 'DistrictTraveled': {
+        const destination = this.content.hasDistrict(event.toDistrictId)
+          ? this.content.getDistrict(event.toDistrictId).name
+          : String(event.toDistrictId);
+        this.enqueueToast(
+          `Traveled to ${destination}. Time +${this.content.balance.travelTimeCostMinutes} min.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      }
       default:
         break;
     }

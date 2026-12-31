@@ -16,7 +16,7 @@ The tone is playful and slightly satirical 16-bit RPG: candy is treated like a v
 
 Candy sales can eventually happen in several ways:
 
-- **Street:** active, immediate corner sales (the vertical slice implements this).
+- **Street:** active, immediate corner sales (implemented; shared by Downtown's Mara and Uptown's Jules).
 - **Internet:** first hire a hacker; passive/batch orders with digital risk.
 - **Home:** rent an apartment; recurring rent upkeep, safer storage/selling.
 - **Car:** buy a car; mobility/capacity, traffic risk.
@@ -42,9 +42,9 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 ## Technology
 
 - **Stack:** TypeScript 7.1 + Vite 8.4 + Vitest 5.1 + Phaser 4.3 (WebGL), with in-canvas Phaser UI for the first version at a `640×360` logical resolution (`320×180` world view) and a preloaded `.fnt`/`.png` bitmap font under `public/assets/fonts/`.
-- **Architecture:** Framework-agnostic simulation core using commands, events, serializable state, action-based time, seeded `mulberry32` RNG, content validation, and versioned saves. Ports live in `src/core/ports/`.
-- **Presentation:** Phaser scenes/Tiled maps for the city; reusable canvas theme/widgets (`Panel`, `Label`, `Button`, `ProgressBar`, `QuantitySelector`, `Modal`, `ListView`, `Toast`, plus canvas `TextInput`) for HUD, title, dialogue, inventory, sales, supplier, save/load, pause, police, charity, and arrest screens. Modal input precedence, post-close suppression, and blur/file-dialog key clearing live in `src/game/input/` and `src/ui/ModalStack.ts`.
-- **Persistence:** JSON save envelope behind a storage port; `LocalStorageSaveStorage` uses fixed `candyland:save:<slotId>` keys for three manual slots plus one autosave slot, with per-slot corrupt isolation and typed quota/unavailable errors; IndexedDB can be added later. JSON export uses an object-URL download, import uses a persistent hidden file input clicked synchronously from the trusted gesture, and active-session export works without storage.
+- **Architecture:** Framework-agnostic simulation core using commands, events, serializable state, action-based time, seeded `mulberry32` RNG, content validation, and versioned saves. Ports live in `src/core/ports/`. The two-district content version is `1.1.0`; district travel is the deterministic `TRAVEL_TO_DISTRICT` domain command (30-minute default `travelTimeCostMinutes`, no RNG) emitting `DistrictTraveled`/`ClockAdvanced`.
+- **Presentation:** Phaser scenes/Tiled maps for the city (`downtown` 20×12 and `uptown` 24×14, preloaded via relative `assets/maps/<tilemapKey>.tmj` URLs); `WorldScene` rebuilds the active district map, collision, entities, interaction targets, and camera bounds after new game/load/travel and disposes stale objects/listeners. Reusable canvas theme/widgets (`Panel`, `Label`, `Button`, `ProgressBar`, `QuantitySelector`, `Modal`, `ListView`, `Toast`, plus canvas `TextInput`) power HUD, title, dialogue, inventory, sales, supplier, save/load, pause, **City Map**, police, charity, and arrest screens. The pause-menu City Map lists districts with current/visited indicators, disables the current district, and dispatches travel through `GameStore`/`GameSession`; Escape returns to Pause and failures stay open inline. Modal input precedence, post-close suppression, and blur/file-dialog key clearing live in `src/game/input/` and `src/ui/ModalStack.ts`.
+- **Persistence:** JSON save envelope behind a storage port (`CURRENT_SCHEMA_VERSION = 2`, `contentVersion` `1.1.0`); `LocalStorageSaveStorage` uses fixed `candyland:save:<slotId>` keys for three manual slots plus one autosave slot, with per-slot corrupt isolation and typed quota/unavailable errors; IndexedDB can be added later. Schema v1 saves migrate on load/import through a content-aware `MigrationContext` (`migrateV1ToV2`) that backfills missing district/NPC/channel runtime entries while preserving progress/RNG; unknown entries are still rejected. JSON export uses an object-URL download, import uses a persistent hidden file input clicked synchronously from the trusted gesture, and active-session export works without storage.
 - **Audio:** `AudioManager` constructs Web Audio only on the first trusted title-screen gesture, synthesizes confirm/cancel/error tones, supports pause-menu mute and hidden-tab suspension, and degrades silently when Web Audio is unavailable.
 - **Browser target:** Static production build with no backend for the MVP and `base: './'` for subpath hosting. The in-game internet-sales channel is simulated logic, not real networking. Content validation failures show a readable DOM issue list before any session starts; WebGL-unavailable still shows the explicit fallback message.
 - **WASM:** Not required initially. A Rust/WASM simulation core can be added later if profiling shows a real need.
@@ -54,11 +54,12 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 
 ## OpenSpec changes
 
-The original `add-vertical-slice` plan was split into four sequential changes:
+The original `add-vertical-slice` plan was split into four sequential changes, followed by the `add-city-districts` expansion:
 
 1. [`bootstrap-project`](openspec/changes/archive/2026-12-31-bootstrap-project/) — toolchain, `base: './'`, core boundary enforcement, Docker alignment (implemented, reviewed, and archived).
 2. [`add-simulation-core`](openspec/changes/archive/2026-12-31-add-simulation-core/) — pure deterministic rules, clocks, RNG, content validation, inventory/sales/risk/save contracts (implemented, reviewed, and archived).
 3. [`add-world-exploration`](openspec/changes/archive/2026-12-31-add-world-exploration/) — Tiled map contract, movement/collision/camera, interaction targets, transform sync (implemented, reviewed, and archived).
 4. [`add-canvas-ui-and-saves`](openspec/changes/archive/2026-12-31-add-canvas-ui-and-saves/) — canvas UI, dialogue choices, all screens, browser saves, audio, QA (implemented, reviewed, and archived; host/manual browser QA pending per docs/qa/vertical-slice-checklist.md).
+5. `add-city-districts` — second district `uptown` (map/content/dialogue/supplier/charity), deterministic travel + 30-minute time cost, pause-menu City Map screen, multi-map world switching, save schema v2 with content-aware v1→v2 migration, tests/docs (implemented on branch `feat/city-districts`; pending review/archive; host/manual browser QA pending per docs/qa/vertical-slice-checklist.md).
 
-Each change must pass `npx openspec validate <change-id> --strict` before implementation. The vertical slice's manual browser pass cannot run inside the agent container (no browser binary); automated tests, typechecking, lint, boundary checks, production build, and OpenSpec validation are run locally, and live browser checks remain a host-side QA step.
+Each change must pass `npx openspec validate <change-id> --strict` before implementation. The manual browser pass cannot run inside the agent container (no browser binary), and Docker-level verification is skipped because the `docker` CLI is unavailable; automated tests, typechecking, lint, boundary checks, production build, and OpenSpec validation are run locally, and live browser checks remain a host-side QA step.

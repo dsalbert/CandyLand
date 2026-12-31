@@ -3,6 +3,7 @@ import {
   GameSession,
   carryForwardPlaytime,
   channelId,
+  districtId,
   isPlaytimeActive,
   itemId,
   npcId,
@@ -120,6 +121,27 @@ describe('session autosave trigger', () => {
     expect(result.state.clock).toEqual({ day: 2, minutes: 3 });
     const auto = await storage.read('autosave');
     expect(auto?.state).toEqual(result.state);
+  });
+
+  it('autosaves travel that crosses midnight without modifying manual slots', async () => {
+    const { session, storage, content } = createSession();
+    const nearMidnight = mutateState(createTestState('travel-autosave', content), (draft) => {
+      draft.clock = { day: 1, minutes: 1435 };
+    });
+    const rawManual = serializeEnvelope(makeEnvelope(nearMidnight, { slotId: 'slot-1' }));
+    storage.setRaw('slot-1', rawManual);
+    await session.load('slot-1');
+    const result = await session.dispatch({
+      type: 'TRAVEL_TO_DISTRICT',
+      districtId: districtId('uptown'),
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.state.player.districtId).toBe('uptown');
+    expect(result.state.clock).toEqual({ day: 2, minutes: 25 });
+    const auto = await storage.read('autosave');
+    expect(auto?.state).toEqual(result.state);
+    expect(auto?.state.clock).toEqual({ day: 2, minutes: 25 });
+    expect(storage.getRaw('slot-1')).toBe(rawManual);
   });
 
   it('does not autosave when the post-command status is encounter or arrested', async () => {

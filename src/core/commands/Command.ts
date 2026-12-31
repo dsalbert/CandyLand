@@ -1,4 +1,4 @@
-import type { ChannelId, InteractionId, ItemId, NpcId } from '@core/types/ids';
+import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId } from '@core/types/ids';
 import type { Facing } from '@core/types/common';
 
 export interface SellCandyCommand {
@@ -33,6 +33,11 @@ export interface RestOrAdvanceTimeCommand {
   type: 'REST_OR_ADVANCE_TIME';
 }
 
+export interface TravelToDistrictCommand {
+  type: 'TRAVEL_TO_DISTRICT';
+  districtId: DistrictId;
+}
+
 export interface SyncPlayerTransformCommand {
   type: 'SYNC_PLAYER_TRANSFORM';
   x: number;
@@ -51,7 +56,8 @@ export type DomainCommand =
   | DonateCharityCommand
   | OfferBribeCommand
   | AcceptArrestCommand
-  | RestOrAdvanceTimeCommand;
+  | RestOrAdvanceTimeCommand
+  | TravelToDistrictCommand;
 
 export type FrameSyncCommand = SyncPlayerTransformCommand | SetPlayerFacingCommand;
 
@@ -64,7 +70,8 @@ export type TimeCostCommandType =
   | 'BUY_CANDY_STOCK'
   | 'DONATE_CHARITY'
   | 'OFFER_BRIBE'
-  | 'REST_OR_ADVANCE_TIME';
+  | 'REST_OR_ADVANCE_TIME'
+  | 'TRAVEL_TO_DISTRICT';
 
 export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'SELL_CANDY',
@@ -73,6 +80,7 @@ export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'OFFER_BRIBE',
   'ACCEPT_ARREST',
   'REST_OR_ADVANCE_TIME',
+  'TRAVEL_TO_DISTRICT',
 ];
 
 export const FRAME_SYNC_COMMAND_TYPES: readonly FrameSyncCommand['type'][] = [

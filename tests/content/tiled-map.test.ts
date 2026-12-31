@@ -22,23 +22,34 @@ import {
 import { cloneDataset } from '../helpers/fixtures';
 
 const DOWNTOWN_TMJ_PATH = resolve(process.cwd(), 'public/assets/maps/downtown.tmj');
+const UPTOWN_TMJ_PATH = resolve(process.cwd(), 'public/assets/maps/uptown.tmj');
 
-function loadTmj(): TiledMapContract {
-  return JSON.parse(readFileSync(DOWNTOWN_TMJ_PATH, 'utf8')) as TiledMapContract;
+function loadTmj(path = DOWNTOWN_TMJ_PATH): TiledMapContract {
+  return JSON.parse(readFileSync(path, 'utf8')) as TiledMapContract;
 }
 
-function cloneTmj(): TiledMapContract {
-  return JSON.parse(JSON.stringify(loadTmj())) as TiledMapContract;
+function cloneTmj(path = DOWNTOWN_TMJ_PATH): TiledMapContract {
+  return JSON.parse(JSON.stringify(loadTmj(path))) as TiledMapContract;
 }
 
 function datasetWithMap(map: TiledMapContract): ContentDataset {
+  return datasetWithDistrictMap('downtown', map);
+}
+
+function datasetWithDistrictMap(
+  mapKey: string,
+  map: TiledMapContract,
+): ContentDataset {
   const dataset = cloneDataset();
-  dataset.maps.downtown = map;
+  dataset.maps[mapKey] = map;
   return dataset;
 }
 
-function mapIssues(map: TiledMapContract): string[] {
-  return validateContent(datasetWithMap(map)).map(
+function mapIssues(
+  map: TiledMapContract,
+  mapKey: 'downtown' | 'uptown' = 'downtown',
+): string[] {
+  return validateContent(datasetWithDistrictMap(mapKey, map)).map(
     (issue) => `${issue.path}: ${issue.message}`,
   );
 }
@@ -163,6 +174,231 @@ describe('shipped downtown.tmj map', () => {
       heightPx: (map.height ?? 0) * TILE_SIZE,
     });
     expect(gameContentDataset.districts[0]?.spawnPoint).toEqual({ x: 80, y: 96 });
+  });
+});
+
+describe('shipped uptown.tmj map and two-district validation', () => {
+  it('validates both shipped maps together against the dataset contracts', () => {
+    const downtownMap = loadTmj(DOWNTOWN_TMJ_PATH);
+    const uptownMap = loadTmj(UPTOWN_TMJ_PATH);
+    const dataset = cloneDataset();
+    dataset.maps.downtown = downtownMap;
+    dataset.maps.uptown = uptownMap;
+    expect(validateContent(dataset)).toEqual([]);
+    const registry = new ContentRegistry(dataset);
+    expect(registry.listDistricts().map((district) => district.id)).toEqual([
+      'downtown',
+      'uptown',
+    ]);
+
+    for (const [mapKey, map] of [
+      ['downtown', downtownMap],
+      ['uptown', uptownMap],
+    ] as const) {
+      const datasetMap = gameContentDataset.maps[mapKey]!;
+      for (const layerName of ['ground', 'collision'] as const) {
+        expect(
+          map.layers?.find((layer) => layer.name === layerName)?.data,
+          `${mapKey}.${layerName}`,
+        ).toEqual(
+          datasetMap.layers?.find((layer) => layer.name === layerName)?.data,
+        );
+      }
+      expect(
+        objectsOf(map).map((object) => ({
+          name: object.name,
+          type: object.type ?? object.class,
+          x: object.x,
+          y: object.y,
+          contentId: object.properties?.find((prop) => prop.name === 'contentId')
+            ?.value,
+        })),
+        `${mapKey}.objects`,
+      ).toEqual(
+        (datasetMap.layers?.find((layer) => layer.name === 'objects')?.objects ?? []).map(
+          (object) => ({
+            name: object.name,
+            type: object.type ?? object.class,
+            x: object.x,
+            y: object.y,
+            contentId: object.properties?.find((prop) => prop.name === 'contentId')
+              ?.value,
+          }),
+        ),
+      );
+      expect(map.tilesets).toEqual(datasetMap.tilesets);
+    }
+
+    const uptown = gameContentDataset.districts.find(
+      (district) => district.id === 'uptown',
+    )!;
+    expect(uptown.bounds).toEqual({
+      widthPx: (uptownMap.width ?? 0) * TILE_SIZE,
+      heightPx: (uptownMap.height ?? 0) * TILE_SIZE,
+    });
+    expect(uptown.spawnPoint).toEqual({ x: 96, y: 112 });
+  });
+
+  it('passes uptown map contract, embedded tileset, markers, and walkability', () => {
+    const map = loadTmj(UPTOWN_TMJ_PATH);
+    expect(validateContent(datasetWithDistrictMap('uptown', map))).toEqual([]);
+    expect(map).toMatchObject({
+      type: 'map',
+      orientation: 'orthogonal',
+      infinite: false,
+      renderorder: 'right-down',
+      width: 24,
+      height: 14,
+      tilewidth: TILE_SIZE,
+      tileheight: TILE_SIZE,
+    });
+    expect(map.layers?.map((layer) => layer.name)).toEqual([
+      'ground',
+      'collision',
+      'objects',
+    ]);
+    expect(map.layers?.[0]?.data).toHaveLength(24 * 14);
+    expect(map.layers?.[1]?.data).toHaveLength(24 * 14);
+    expect(map.tilesets).toHaveLength(1);
+    const tileset = map.tilesets![0]!;
+    expect(tileset.source).toBeUndefined();
+    expect(tileset.name).toBe(TILESET_KEY);
+    expect(tileset.tilewidth).toBe(TILE_SIZE);
+    expect(tileset.tileheight).toBe(TILE_SIZE);
+    expect(tileset.margin).toBe(TILESET_MARGIN);
+    expect(tileset.spacing).toBe(TILESET_SPACING);
+    expect(tileset.tilecount).toBe(TILESET_TILE_COUNT);
+    expect(tileset.columns).toBe(TILESET_COLUMNS);
+    expect(tileset.imagewidth).toBe(TILESET_IMAGE_SIZE);
+    expect(tileset.imageheight).toBe(TILESET_IMAGE_SIZE);
+    expect(tileset.image).toBe('assets/tilesets/tileset-16.png');
+    expect(
+      objectsOf(map).map((object) => ({
+        type: object.type ?? object.class,
+        contentId: object.properties?.find((prop) => prop.name === 'contentId')?.value,
+      })),
+    ).toEqual([
+      { type: 'spawn', contentId: 'uptown' },
+      { type: 'npc', contentId: 'jules' },
+      { type: 'supplier', contentId: 'uptown-supplier' },
+      { type: 'charity', contentId: 'uptown-charity' },
+    ]);
+
+    const registry = new ContentRegistry(datasetWithDistrictMap('uptown', map));
+    const district = registry.getDistrict('uptown' as never);
+    expect(district.bounds).toEqual({ widthPx: 384, heightPx: 224 });
+    expect(registry.isWalkable(district.id, district.spawnPoint.x, district.spawnPoint.y)).toBe(
+      true,
+    );
+    expect(registry.isWalkable(district.id, 1 * TILE_SIZE + 8, 1 * TILE_SIZE + 8)).toBe(
+      false,
+    );
+    expect(registry.isWalkable(district.id, 22 * TILE_SIZE + 8, 12 * TILE_SIZE + 8)).toBe(
+      false,
+    );
+    expect(registry.isWalkable(district.id, -1, 10)).toBe(false);
+    expect(registry.isWalkable(district.id, 384, 10)).toBe(false);
+    expect(registry.isWalkable(district.id, 10, 224)).toBe(false);
+  });
+
+  it('rejects uptown missing/reordered layers, external tilesets, and bad metadata', () => {
+    const missingGround = cloneTmj(UPTOWN_TMJ_PATH);
+    missingGround.layers = missingGround.layers?.filter(
+      (layer) => layer.name !== 'ground',
+    );
+    expect(mapIssues(missingGround, 'uptown').join('\n')).toMatch(
+      /Map 'uptown' (missing required layer 'ground'|layers must be exactly)/,
+    );
+
+    const missingCollision = cloneTmj(UPTOWN_TMJ_PATH);
+    missingCollision.layers = missingCollision.layers?.filter(
+      (layer) => layer.name !== 'collision',
+    );
+    expect(mapIssues(missingCollision, 'uptown').join('\n')).toMatch(/collision/);
+
+    const missingObjects = cloneTmj(UPTOWN_TMJ_PATH);
+    missingObjects.layers = missingObjects.layers?.filter(
+      (layer) => layer.name !== 'objects',
+    );
+    expect(mapIssues(missingObjects, 'uptown').join('\n')).toMatch(/objects/);
+
+    const external = cloneTmj(UPTOWN_TMJ_PATH);
+    external.tilesets![0]!.source = 'tileset-16.tsx';
+    expect(mapIssues(external, 'uptown').join('\n')).toMatch(/External tileset source/);
+
+    const wrongName = cloneTmj(UPTOWN_TMJ_PATH);
+    wrongName.tilesets![0]!.name = 'wrong-tileset';
+    expect(mapIssues(wrongName, 'uptown').join('\n')).toMatch(/Tileset name must be "tileset-16"/);
+
+    const wrongColumns = cloneTmj(UPTOWN_TMJ_PATH);
+    wrongColumns.tilesets![0]!.columns = 4;
+    expect(mapIssues(wrongColumns, 'uptown').join('\n')).toMatch(/Tileset columns must be 8/);
+
+    const wrongTile = cloneTmj(UPTOWN_TMJ_PATH);
+    wrongTile.tilewidth = 32;
+    expect(mapIssues(wrongTile, 'uptown').join('\n')).toMatch(/tile size must be 16x16/);
+
+    const wrongSize = cloneTmj(UPTOWN_TMJ_PATH);
+    wrongSize.width = 20;
+    const wrongSizeIssues = mapIssues(wrongSize, 'uptown').join('\n');
+    expect(wrongSizeIssues).toMatch(/maps\.uptown|District 'uptown'/);
+    expect(wrongSizeIssues).toMatch(/width must match|bounds must match/);
+  });
+
+  it('rejects uptown invalid marker classes, contentIds, bounds, and spawn overlap', () => {
+    const badClass = cloneTmj(UPTOWN_TMJ_PATH);
+    objectsOf(badClass)[1]!.type = 'enemy';
+    expect(mapIssues(badClass, 'uptown').join('\n')).toMatch(/invalid class\/type 'enemy'/);
+
+    const badNpc = cloneTmj(UPTOWN_TMJ_PATH);
+    setContentId(objectsOf(badNpc)[1]!, 'ghost-npc');
+    const badNpcIssues = mapIssues(badNpc, 'uptown').join('\n');
+    expect(badNpcIssues).toMatch(/Map 'uptown' npc marker references unknown NPC 'ghost-npc'/);
+
+    const badSupplier = cloneTmj(UPTOWN_TMJ_PATH);
+    setContentId(objectsOf(badSupplier)[2]!, 'ghost-supplier');
+    expect(mapIssues(badSupplier, 'uptown').join('\n')).toMatch(
+      /Map 'uptown' supplier marker references unknown supplier 'ghost-supplier'/,
+    );
+
+    const badCharity = cloneTmj(UPTOWN_TMJ_PATH);
+    setContentId(objectsOf(badCharity)[3]!, 'ghost-charity');
+    expect(mapIssues(badCharity, 'uptown').join('\n')).toMatch(
+      /Map 'uptown' charity marker references unknown charity 'ghost-charity'/,
+    );
+
+    const badSpawnId = cloneTmj(UPTOWN_TMJ_PATH);
+    setContentId(objectsOf(badSpawnId)[0]!, 'downtown');
+    expect(mapIssues(badSpawnId, 'uptown').join('\n')).toMatch(
+      /Map 'uptown' spawn marker contentId 'downtown' must match district 'uptown'/,
+    );
+
+    const outsideWidth = cloneTmj(UPTOWN_TMJ_PATH);
+    objectsOf(outsideWidth)[1]!.x = 384;
+    expect(mapIssues(outsideWidth, 'uptown').join('\n')).toMatch(
+      /Map npc marker at \(384, 112\) is outside the map bounds/,
+    );
+
+    const outsideHeight = cloneTmj(UPTOWN_TMJ_PATH);
+    objectsOf(outsideHeight)[3]!.y = 224;
+    expect(mapIssues(outsideHeight, 'uptown').join('\n')).toMatch(
+      /Map charity marker at \(224, 224\) is outside the map bounds/,
+    );
+
+    const negative = cloneTmj(UPTOWN_TMJ_PATH);
+    objectsOf(negative)[2]!.x = -1;
+    expect(mapIssues(negative, 'uptown').join('\n')).toMatch(
+      /Map supplier marker at \(-1, 112\) is outside the map bounds/,
+    );
+
+    const solidSpawn = cloneTmj(UPTOWN_TMJ_PATH);
+    const dataset = datasetWithDistrictMap('uptown', solidSpawn);
+    dataset.districts.find((district) => district.id === 'uptown')!.spawnPoint = {
+      x: 24,
+      y: 24,
+    };
+    const solidIssues = validateContent(dataset).map((issue) => `${issue.path}: ${issue.message}`).join('\n');
+    expect(solidIssues).toMatch(/spawn point overlaps a solid tile/);
   });
 });
 
