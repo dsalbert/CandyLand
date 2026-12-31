@@ -1,0 +1,62 @@
+schema: spec-driven
+
+context: |
+  Language: en
+  All artifacts must be written in en.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Environment policy: Dockerfile and docker-compose.yml define the reproducible
+  development and runtime environment for CandyLand. Any change that adds,
+  removes, upgrades, or configures system packages, language runtimes, global or
+  npm dependencies, native build tools, services, ports, volumes, tmpfs paths,
+  environment variables, browser/test tooling, or other runtime requirements
+  MUST update Dockerfile and docker-compose.yml in the same change. Planning
+  artifacts MUST identify environment impact, and tasks MUST include the
+  corresponding container configuration and verification. Do not assume a tool
+  is available only because it exists in the current shell.
+
+  Agents run INSIDE the project container; the `docker` CLI is not available to
+  them. Do not plan tasks that require an agent to run `docker build`,
+  `docker compose config`, or `docker compose up`. Verify what is possible
+  locally (for example Node assertion expressions or static review of the
+  files) and explicitly record when Docker-level verification was skipped
+  because `docker` is unavailable.
+
+  Architectural invariants (see docs/architecture.md):
+  - src/core is framework-agnostic and deterministic. It imports no Phaser, DOM/browser
+    APIs, @content/*, @game/*, @ui/*, @platform/*, window, document, localStorage,
+    indexedDB, navigator, crypto, Date, or Math.random. Core port interfaces live in
+    src/core/ports/ and are implemented under src/platform/.
+  - Money is an integer number of whole dollars; heat and reputation are integer 0..100.
+    Game time is action-based (clock.day/clock.minutes, 1440-minute rollover), not real-time.
+  - schemaVersion lives only on SaveEnvelope, never on GameState. GameState has no eventLog.
+    SaveEnvelope includes contentVersion. On import, the target slotId always wins.
+  - Only valid gameplay probability rolls consume seeded RNG draws; invalid commands leave
+    state and RNG unchanged. Same seed + commands must produce identical state and events.
+  - Vite uses base: './'; all asset URLs are relative. Tiled maps are .tmj with embedded
+    tilesets and the documented layer/object contract.
+  - Core/UI boundary is enforced by tsconfig.core.json (ES2023, no DOM), ESLint restrictions,
+    and fixture-based check:boundaries.
+
+skillsScope: project
+
+rules:
+  proposal:
+    - Include an Environment Impact note when the change affects dependencies, tooling, ports, services, volumes, environment variables, native modules, or runtime requirements.
+    - List the capabilities created or modified and note which acceptance criteria (AC1–AC18 in docs/architecture.md) the change covers.
+  design:
+    - State the required Dockerfile and docker-compose.yml changes (or explicitly state that none are needed) and how the container environment will be verified.
+    - Document core-boundary impact, state/save-schema changes, determinism/RNG effects, and UI resolution/input changes when relevant.
+  tasks:
+    - Include a task to update and validate Dockerfile and docker-compose.yml whenever software, modules, services, ports, volumes, environment variables, or runtime requirements change.
+    - Every task MUST state how completion will be verified (test, command, or observable behavior).
+    - Include verification of test, typecheck, typecheck:core, lint, check:boundaries, build, and `npx openspec validate <change-id> --strict` before archive.
+
+operations:
+  apply:
+    guidance:
+      - When adding or upgrading tooling/dependencies, update Dockerfile and docker-compose.yml in the same implementation pass. Agents run inside the container without the `docker` CLI: prefer local static review and Node-level checks over skipping the files, and record that Docker-level verification was skipped when `docker` is unavailable.
+      - Before marking a task complete, run the narrowest relevant tests and then the affected verification commands (test, typecheck, typecheck:core, lint, check:boundaries, build).
+  archive:
+    guidance:
+      - Confirm every mapped acceptance criterion is covered by specs/tests, docs (architecture.md, NOTES.md, README.md, AGENTS.md) are synced, all required checks pass, and `npx openspec validate <change-id> --strict` is clean before archiving.
