@@ -7,6 +7,9 @@ import {
   CONTENT_WIDTH,
   GAME_HEIGHT,
   GAME_WIDTH,
+  PAUSE_MENU_BUTTON_COUNT,
+  PAUSE_MENU_PANEL,
+  getPauseMenuButtonRect,
   isWithinCanvas,
 } from '@ui/theme/layout';
 import {
@@ -64,6 +67,7 @@ describe('bitmap font asset and canvas layout contract', () => {
       ['sale', { x: 84, y: 26, width: 472, height: 308 }],
       ['charity', { x: 88, y: 24, width: 464, height: 312 }],
       ['pause', { x: 180, y: 50, width: 280, height: 260 }],
+      ['skills', { x: 80, y: 24, width: 480, height: 312 }],
       ['save-load', { x: 8, y: 8, width: 624, height: 344 }],
       ['police-encounter', { x: 76, y: 34, width: 488, height: 286 }],
       ['arrest', { x: 70, y: 22, width: 500, height: 316 }],
@@ -73,6 +77,28 @@ describe('bitmap font asset and canvas layout contract', () => {
     }
     expect(isWithinCanvas({ x: 0, y: 0, width: 641, height: 360 })).toBe(false);
     expect(isWithinCanvas({ x: -1, y: 0, width: 10, height: 10 })).toBe(false);
+  });
+
+  it('fits all seven pause-menu buttons inside the pause panel without overlap', () => {
+    expect(PAUSE_MENU_BUTTON_COUNT).toBe(7);
+    expect(PAUSE_MENU_PANEL).toEqual({ x: 180, y: 50, width: 280, height: 260 });
+    expect(isWithinCanvas(PAUSE_MENU_PANEL)).toBe(true);
+    let previousBottom = PAUSE_MENU_PANEL.y;
+    for (let index = 0; index < PAUSE_MENU_BUTTON_COUNT; index += 1) {
+      const rect = getPauseMenuButtonRect(index);
+      expect(rect.x).toBeGreaterThanOrEqual(PAUSE_MENU_PANEL.x);
+      expect(rect.y).toBeGreaterThanOrEqual(PAUSE_MENU_PANEL.y);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(
+        PAUSE_MENU_PANEL.x + PAUSE_MENU_PANEL.width,
+      );
+      expect(rect.y + rect.height).toBeLessThanOrEqual(
+        PAUSE_MENU_PANEL.y + PAUSE_MENU_PANEL.height - 24,
+      );
+      expect(rect.y).toBeGreaterThanOrEqual(previousBottom);
+      previousBottom = rect.y + rect.height;
+    }
+    expect(() => getPauseMenuButtonRect(-1)).toThrow();
+    expect(() => getPauseMenuButtonRect(PAUSE_MENU_BUTTON_COUNT)).toThrow();
   });
 
   it('defines the required theme palette tokens', () => {

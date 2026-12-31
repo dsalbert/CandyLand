@@ -4,6 +4,7 @@ import type {
   BuyCandyStockCommand,
   Command,
   DonateCharityCommand,
+  LearnSkillCommand,
   OfferBribeCommand,
   RestOrAdvanceTimeCommand,
   SellCandyCommand,
@@ -19,6 +20,7 @@ import type { Facing } from '@core/types/common';
 import { FACINGS } from '@core/types/common';
 import { donateCharityHandler } from '@core/systems/charity-system';
 import { acceptArrestHandler, offerBribeHandler } from '@core/systems/police-system';
+import { learnSkillHandler } from '@core/systems/progression-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
 import { travelToDistrictHandler } from '@core/systems/travel-system';
@@ -33,6 +35,7 @@ export interface TransitionDependencies {
 
 const KNOWN_COMMAND_TYPES = new Set<string>([
   'SELL_CANDY',
+  'LEARN_SKILL',
   'BUY_CANDY_STOCK',
   'DONATE_CHARITY',
   'OFFER_BRIBE',
@@ -147,6 +150,8 @@ export function transition(
   switch (rawType) {
     case 'SELL_CANDY':
       return sellCandyHandler(state, command as SellCandyCommand, content);
+    case 'LEARN_SKILL':
+      return learnSkillHandler(state, command as LearnSkillCommand, content);
     case 'BUY_CANDY_STOCK':
       return buyCandyStockHandler(state, command as BuyCandyStockCommand, content);
     case 'DONATE_CHARITY':

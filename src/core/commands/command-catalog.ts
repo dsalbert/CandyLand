@@ -2,6 +2,7 @@ import type { CommandType } from '@core/commands/Command';
 
 export const COMMAND_TYPES: readonly CommandType[] = [
   'SELL_CANDY',
+  'LEARN_SKILL',
   'BUY_CANDY_STOCK',
   'DONATE_CHARITY',
   'OFFER_BRIBE',

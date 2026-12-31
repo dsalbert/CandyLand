@@ -46,6 +46,8 @@ export function getActionTimeCostMinutes(
   switch (action) {
     case 'SELL_CANDY':
       return balance.saleTimeCostMinutes;
+    case 'LEARN_SKILL':
+      return balance.learnSkillTimeCostMinutes;
     case 'BUY_CANDY_STOCK':
       return balance.restockTimeCostMinutes;
     case 'DONATE_CHARITY':

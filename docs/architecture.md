@@ -1,8 +1,8 @@
 # CandyLand Web Architecture Specification
 
-- **Status:** Implemented vertical slice plus the `add-city-districts` expansion (OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`, and `add-city-districts`); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
+- **Status:** Implemented vertical slice plus the `add-city-districts` and `add-progression-and-skills` expansions (OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`, `add-city-districts`, and `add-progression-and-skills` archived); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
 - **Date:** 2026-12-31
-- **Content/save versions:** contentVersion `1.1.0` (two districts), save schema version `2` (schema 1 saves migrate on load/import)
+- **Content/save versions:** contentVersion `1.2.0` (two districts, two skills), save schema version `2` (schema 1 saves migrate on load/import; progression fields persist without a schema bump)
 - **Product:** CandyLand — a single-player, SNES-style 2D city RPG / sales-and-risk simulation
 - **Primary platform:** Modern desktop browsers
 - **Spec-time tool baseline:** Node `>=22.20.0`, npm, TypeScript `7.1.x`, Vite `8.4`, Vitest `5.1`, Phaser `4.3` (WebGL), `typescript-eslint >= 8.78.0`
@@ -25,7 +25,7 @@ CandyLand needs a browser-playable foundation for a game that combines:
 
 The first implementation is a **small vertical slice**, not the complete game. It must prove that the chosen architecture supports the tile-based world, canvas menus, simulation rules, browser saves, and future content growth.
 
-The intended outcome is a runnable browser game in which the player can explore two districts (starting with Downtown and traveling via the City Map to Uptown), talk to NPCs through choice-driven dialogue, sell candy, buy replacement stock from suppliers, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, and save/load progress with schema migrations.
+The intended outcome is a runnable browser game in which the player can explore two districts (starting with Downtown and traveling via the City Map to Uptown), talk to NPCs through choice-driven dialogue, sell candy, buy replacement stock from suppliers, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, earn XP and level up, learn skills from the pause-menu Skills screen, and save/load progress with schema migrations.
 
 ---
 
@@ -60,6 +60,7 @@ The intended outcome is a runnable browser game in which the player can explore 
 - The game uses smooth eight-direction movement with four-direction facing for interaction. Diagonal velocity is normalized, and facing prioritizes the horizontal axis on ties.
 - The vertical slice shipped with one district; the `add-city-districts` expansion now ships two playable districts (`downtown` and `uptown`) with their own Tiled maps, NPCs, candy, suppliers, charities, modifiers, and deterministic district travel through the pause-menu City Map.
 - `downtown` contains Mara, Sour Strawberry, `candy-wholesaler`, and `city-charity`; `uptown` contains Jules, Salted Caramel, `uptown-supplier`, and `uptown-charity` with higher price/risk modifiers and a demand bonus. Both districts reuse the `street` channel.
+- Progression is a first slice of the planned skill system: successful sales award XP, levels grant skill points, and two sale-success skills (`smooth-talker`, `cold-reader`) can be learned from the pause menu. Full branching skill trees and non-sale skill effects remain future work.
 - Global heat is used first. District-specific heat can be added after the core model is proven.
 - Save data is JSON-serializable and versioned from the first save format.
 - `localStorage` is sufficient for the first browser save adapter because MVP save data is small. An IndexedDB adapter can be added behind the same storage port later.
@@ -79,6 +80,7 @@ The intended outcome is a runnable browser game in which the player can explore 
 - Two Tiled district maps (`downtown.tmj` and `uptown.tmj`) with collision, spawn points, NPC, charity, and supplier markers
 - Player movement, normalized diagonal speed, facing rules, collision, camera, and interaction prompts
 - Pause-menu City Map screen and deterministic `TRAVEL_TO_DISTRICT` travel with configured time cost
+- Sale XP/level-ups, skill points, shipped skill definitions, deterministic `LEARN_SKILL`, and the pause-menu Skills screen
 - Content-aware save schema v1 → v2 migration for expanded districts/NPCs/channels
 - Dialogue panel with choice nodes and action hooks; a `Sell candy` choice transitions directly to the sale screen
 - HUD with money, heat value + text label, day/time, district name, and interaction prompt
@@ -102,7 +104,7 @@ The intended outcome is a runnable browser game in which the player can explore 
 
 - A third or larger full city content set beyond the two-district `downtown`/`uptown` slice
 - Internet, home, and car sales channels beyond reserved data fields and placeholder types
-- Full skill tree and stats progression (the pause-menu City Map screen is implemented as a menu list rather than an overworld city map)
+- Full branching skill tree/prerequisites and non-sale skill effects beyond the shipped sale-success bonus (basic level/XP/skill points and learning are implemented; the pause-menu City Map screen is implemented as a menu list rather than an overworld city map)
 - NPC schedules, pathfinding, and large crowds
 - Police patrol simulation and investigations
 - Passive heat decay and proactive bribery outside encounters
@@ -331,12 +333,14 @@ candyland/
         InventoryScreen.ts
         PauseMenuScreen.ts
         CityMapScreen.ts
+        SkillsScreen.ts
         SaveLoadScreen.ts
         PoliceEncounterScreen.ts
         CharityScreen.ts
         ArrestScreen.ts
       selectors/
         city-map-selectors.ts
+        skill-selectors.ts
         inventory-selectors.ts
         risk-selectors.ts
         dialogue-selectors.ts
@@ -379,7 +383,7 @@ Path aliases should make boundaries explicit:
 - `@ui/*`
 - `@platform/*`
 
-**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `PreloadScene` queues every configured district map via `queueDistrictMaps`/`getDistrictMapUrl` (relative `assets/maps/<tilemapKey>.tmj`), and `WorldScene` rebuilds the active district map/collision/entities/targets/camera when the player district changes after new game, load, or travel. `src/ui/screens/CityMapScreen.ts` is opened from `PauseMenuScreen` and uses the pause-modal stack; `src/core/save/migrations/migration-registry.ts` exports `MigrationContext`, `migrateV1ToV2`, and the default registry with the `1 -> 2` content-aware backfill migration. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
+**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `PreloadScene` queues every configured district map via `queueDistrictMaps`/`getDistrictMapUrl` (relative `assets/maps/<tilemapKey>.tmj`), and `WorldScene` rebuilds the active district map/collision/entities/targets/camera when the player district changes after new game, load, or travel. `src/ui/screens/CityMapScreen.ts` is opened from `PauseMenuScreen` and uses the pause-modal stack; `src/ui/screens/SkillsScreen.ts` uses pure `src/ui/selectors/skill-selectors.ts` selection/message helpers and the shared pause button layout helper, and `PauseMenuScreen` uses `getPauseMenuButtonRect` from `src/ui/theme/layout.ts`; `src/core/save/migrations/migration-registry.ts` exports `MigrationContext`, `migrateV1ToV2`, and the default registry with the `1 -> 2` content-aware backfill migration. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
 
 ---
 
@@ -404,7 +408,7 @@ interface SaveEnvelope {
 }
 ```
 
-- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). The current shipped content version is `1.1.0` (two districts); the current save schema version is `2`. Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state. Schema version `1` saves are migrated to version `2` on load/import using the active content registry (`MigrationContext`) to backfill missing district/NPC/channel runtime entries while preserving existing state/RNG/progress.
+- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). The current shipped content version is `1.2.0` (two districts, two skills); the current save schema version is `2`. Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state. Schema version `1` saves are migrated to version `2` on load/import using the active content registry (`MigrationContext`) to backfill missing district/NPC/channel runtime entries while preserving existing state/RNG/progress. Progression fields (`player.level`, `xp`, `skillPoints`, `skills`) already exist in the state contract and persist in schema `2`; validation rejects unknown skill IDs and ranks outside `0..maxRank`.
 - `saveId` identifies the save content. It is preserved when importing into another slot.
 - On import, the **target slot always wins**: `envelope.slotId` is rewritten to the selected target manual slot before the envelope is written. The exported file's original `slotId` is informational.
 - `playtimeMs` is accumulated by `GameSession` while a session is active and the tab is visible (not while paused on the title, arrested, or hidden). It is carried across loads through the envelope and is not part of `GameState`.
@@ -510,6 +514,7 @@ Important modeling rules:
 - **No `activeDialogue` in `GameState`.** Dialogue traversal and the active dialogue node are UI-local state. Dialogue choices may open screens or dispatch domain commands; active conversations are cancelled when leaving to title/save flows, and saving is only reachable from the pause menu (which cannot open over a blocking dialogue modal). Mid-dialogue save state therefore does not exist.
 - **Player position:** `player.x`/`player.y` are world pixels in map space with a bottom-center (feet) anchor. On load, coordinates outside the district bounds or overlapping a solid tile are replaced with `district.spawnPoint` and a `NotificationRaised` event warns the player.
 - **Initial clock:** day `1`, minutes `480` (`08:00`). Clock selectors format 24-hour `HH:MM` (for example `Day 1 08:00`).
+- **Initial progression:** new games start at `player.level = 1`, `player.xp = 0`, `player.skillPoints = 0`, and `player.skills = {}`. At level `L`, advancing to `L + 1` requires `xpPerLevel * L` XP; `player.xp` stores current-level progress and carries remainder across level-ups. Each level grants one skill point.
 - **Runtime maps:** `districts`, `npcs`, and `channels` contain entries for every definition in the active content registry, initialized at new game. The starting district (`downtown`, first content district) has `visited: true`; the other district (`uptown`) starts `visited: false`. Each `npcs` entry (Mara and Jules) starts at `relationship: 0`, `interactions: 0`; each `channels` entry starts at `unlocked = definition.unlockedByDefault`, `salesCompleted: 0`. `flags.firstSaleCompleted` and `flags.metSupplier` start `false`; all `stats` counters start at `0`.
 - **PRNG implementation:** FNV-1a seed hashing and `mulberry32` MUST use `Math.imul(...)` and `>>> 0` for 32-bit multiplication and wrap-around. Plain JavaScript multiplication overflows 32-bit products above 53 bits and would not match the verified QA seed rolls (`candyland` → `0.155682`, `lucky` → `0.966211`).
 - **Invariants:** `status === 'policeEncounter'` iff `police.encounterId` is defined; `inventory` has no zero/negative entries and holds only `'candy'` and `'consumable'` item stacks; all numeric bounded fields are clamped and integer where specified.
@@ -540,7 +545,7 @@ interface SkillDefinition {
   id: SkillId;
   name: string;
   maxRank: number;
-  saleSuccessBonusPerRank: number; // additive success-chance bonus per rank
+  saleSuccessBonusPerRank: number; // additive success-chance bonus per rank, (0, 1]; maxRank integer >= 1
 }
 
 type DialogueNodeId = Brand<string, 'DialogueNodeId'>;
@@ -650,6 +655,9 @@ interface BalanceConfig {
   bribeTimeCostMinutes: number;       // integer >= 0
   restTimeCostMinutes: number;        // positive integer
   travelTimeCostMinutes: number;      // nonnegative integer, default 30
+  xpPerSuccessfulSale: number;        // nonnegative integer, default 20
+  xpPerLevel: number;                 // positive integer, default 100
+  learnSkillTimeCostMinutes: number;  // nonnegative integer, default 15
   heatThreshold: number;              // 100 in the slice
   maxReputation: number;              // 100 in the slice
   maxInventoryPerItem: number;        // positive integer, default 30
@@ -721,7 +729,8 @@ At startup and in tests, validate that:
 
 - IDs are unique within their content type. `InteractionId` is a shared namespace: charity and supplier IDs MUST be unique across both collections combined, and `district.interactionIds` and Tiled markers MUST resolve via that unambiguous combined lookup.
 - Every referenced item, NPC, district, channel, charity, supplier, dialogue node, skill, and interaction exists.
-- Numeric values are within allowed ranges, including integer currency/risk values.
+- Numeric values are within allowed ranges, including integer currency/risk values and progression settings (`xpPerSuccessfulSale >= 0`, `xpPerLevel >= 1`, `learnSkillTimeCostMinutes >= 0`).
+- Skill definitions have unique nonempty IDs, nonempty names, integer `maxRank >= 1`, and `saleSuccessBonusPerRank` in `(0, 1]`; channel skill unlock requirements reference known skills with integer rank `1..maxRank`.
 - `bribe.heatReduction >= 1` so a successful bribe always leaves heat strictly below the threshold (post-bribe heat `<= heatThreshold - 1`).
 - `charity.moneyPerHeatPoint >= 1`, `charity.moneyPerReputationPoint >= 1`, and `charity.minDonation >= max(moneyPerHeatPoint, moneyPerReputationPoint)`.
 - Every Tiled spawn marker, NPC marker, charity marker, and supplier marker has a valid content ID; required layers exist; the embedded tileset matches the contract; external `.tsx` sources are rejected.
@@ -757,14 +766,15 @@ There are two kinds of failure:
 
 **Pure domain commands** (run through `transition(state, command, { content })`):
 
-- `SELL_CANDY` — `{ candyId, channelId, npcId, quantity }`
+- `SELL_CANDY` — `{ candyId, channelId, npcId, quantity }` (successful sales award flat XP and may level up)
+- `LEARN_SKILL` — `{ skillId }` (playing-only, known skill below `maxRank`, at least one skill point; spends one point, raises rank, advances `learnSkillTimeCostMinutes`, emits `SkillLearned` then `ClockAdvanced`, consumes no RNG)
 - `BUY_CANDY_STOCK` — `{ supplierId, quantity }`
 - `DONATE_CHARITY` — `{ charityId, amount }`
 - `OFFER_BRIBE` — `{}` (only in `policeEncounter`, affordability checked)
 - `ACCEPT_ARREST` — `{}` (only in `policeEncounter`)
 - `REST_OR_ADVANCE_TIME` — `{}` (advances by configured cost; triggers day rollover)
 - `TRAVEL_TO_DISTRICT` — `{ districtId }` (playing-only, destination must exist and differ from the current district; moves to the destination spawn facing `down`, marks it visited, advances `travelTimeCostMinutes`, emits `DistrictTraveled` then `ClockAdvanced`, consumes no RNG)
-- Reserved future commands: `USE_ITEM`, `LEARN_SKILL`, `UNLOCK_CHANNEL`
+- Reserved future commands: `USE_ITEM`, `UNLOCK_CHANNEL`
 
 `RESOLVE_POLICE_ENCOUNTER` is retired; its ambiguity is replaced by `OFFER_BRIBE` and `ACCEPT_ARREST`.
 
@@ -820,6 +830,9 @@ Core transitions return events; there is no persisted `eventLog`.
 - `CharityDonated`
 - `ChannelUnlocked`
 - `DistrictTraveled` (`fromDistrictId`, `toDistrictId`)
+- `XpGained` (`amount`, `xp`, `level`)
+- `LevelUp` (`level`, `skillPoints`)
+- `SkillLearned` (`skillId`, `rank`, `skillPoints`)
 - `NotificationRaised`
 
 Events are used by the UI, audio manager, tests, and future analytics. `GameSaved`/`GameLoaded` are emitted by session operations, not by the pure simulation transition. Dialogue UI events are UI-local.
@@ -890,7 +903,7 @@ riskAdded = max(
 - A single `SELL_CANDY` command is **all-or-nothing**: one seeded RNG draw resolves the whole quantity. Per-unit resolution is a future option.
 - Invalid commands (zero/negative/non-integer/non-finite quantity, quantity greater than stock, unknown IDs) fail validation with no state, RNG, NPC, flag, or stat change.
 - On a valid sale attempt (success or rejection): `npc.interactions += 1`. Invalid commands do not increment it.
-- On success: remove candy, add `totalProceeds` integer money, add `riskAdded` heat (clamped), `npc.relationship = min(100, npc.relationship + 1)`, `stats.salesCompleted += 1`, `stats.totalEarned += totalProceeds`, `channels[channelId].salesCompleted += 1`, `flags.firstSaleCompleted = true`, advance clock by `saleTimeCostMinutes`, emit `SaleCompleted` and related events.
+- On success: remove candy, add `totalProceeds` integer money, add `riskAdded` heat (clamped), `npc.relationship = min(100, npc.relationship + 1)`, `stats.salesCompleted += 1`, `stats.totalEarned += totalProceeds`, `channels[channelId].salesCompleted += 1`, `flags.firstSaleCompleted = true`, award flat integer `xpPerSuccessfulSale` with no extra RNG draw (applying level-ups/remainder/skill points as in §7.8), advance clock by `saleTimeCostMinutes`, emit `SaleCompleted`, `XpGained` (when amount > 0), any `LevelUp` events, and related events.
 - On rejection: candy is not removed, money does not increase, add rejection `riskAdded` (lower via `rejectedSaleRiskMultiplier`), `npc.relationship` stays unchanged, `stats.salesRejected += 1`, `flags.firstSaleCompleted` stays unchanged, advance clock, emit `SaleRejected` and a notification.
 - `quantityPenaltyPerUnit` defaults to `0` in the vertical slice so bulk sales are not double-penalized; bulk sales save flat `baseTransactionRisk` and RNG draws compared with repeated single-unit sales.
 - `BUY_CANDY_STOCK`: validates positive integer quantity `<= supplier.maxStock`, `totalCost = supplier.unitCost * quantity <= money`, and resulting stock `<= balance.maxInventoryPerItem`. On success subtracts money, adds stock, sets `flags.metSupplier = true`, advances clock by `restockTimeCostMinutes`, emits `StockPurchased`, `InventoryChanged`, `MoneyChanged`, `ClockAdvanced`. Invalid purchases leave state, including `flags.metSupplier`, unchanged. No RNG draw, no heat risk.
@@ -918,7 +931,9 @@ These concrete defaults live in `balance-config.ts`/content and are asserted by 
 | `maxInventoryPerItem` | `30` |
 | Charity `moneyPerHeatPoint` / `moneyPerReputationPoint` / `minDonation` | `1` / `5` / `5` |
 | Bribe cost / successChance / heatReduction | `25` / `0.5` / `60` |
-| Time costs: sale / restock / charity / bribe / rest / travel | `10` / `5` / `5` / `5` / `60` / `30` min |
+| Time costs: sale / restock / charity / bribe / rest / travel / learn skill | `10` / `5` / `5` / `5` / `60` / `30` / `15` min |
+| Progression: `xpPerSuccessfulSale` / `xpPerLevel` / `learnSkillTimeCostMinutes` | `20` / `100` / `15` |
+| Skills | `smooth-talker` (Smooth Talker): rank max `5`, `+0.03` sale success/rank; `cold-reader` (Cold Reader): rank max `3`, `+0.05` sale success/rank |
 | Heat threshold / max reputation | `100` / `100` |
 
 QA seeds under this configuration (first sale attempt, 70% success chance at heat 0): `candyland` → success (`0.1557 < 0.70`); `lucky` → rejection (`0.9662 >= 0.70`).
@@ -933,6 +948,7 @@ QA seeds under this configuration (first sale attempt, 70% success chance at hea
   - `OFFER_BRIBE`: `bribeTimeCostMinutes` (5)
   - `REST_OR_ADVANCE_TIME`: `restTimeCostMinutes` (60)
   - `TRAVEL_TO_DISTRICT`: `travelTimeCostMinutes` (30)
+  - `LEARN_SKILL`: `learnSkillTimeCostMinutes` (15)
 - Rollover: `total = clock.minutes + cost`; `clock.day += Math.floor(total / 1440)`; `clock.minutes = total % 1440`.
 - Frame sync commands never advance time.
 - Same seed + same valid command sequence always yields identical `clock.day` and `clock.minutes`.
@@ -987,6 +1003,13 @@ reputationGained = min(
 - Valid travel clones state, sets `player.districtId` to the target, moves the player to the district's `spawnPoint`, sets facing `down`, sets `districts[target].visited = true`, and advances the clock by `balance.travelTimeCostMinutes` (default `30`, nonnegative integer, validated by content validation). It emits `DistrictTraveled` followed by `ClockAdvanced`, consumes no RNG draws, and changes no money, heat, reputation, inventory, or NPC/channel runtime values.
 - Travel crossing midnight rolls over days normally and therefore triggers the existing day-rollover autosave when playing. Travel is a domain command, so replay determinism and save/load restoration include it. Gameplay rules stay in core/UI; the world layer only renders the active district and forwards interaction IDs.
 
+### 7.8 Progression and skill learning rules
+
+- New games start at level `1`, XP `0`, skill points `0`, empty skills. `player.xp` is current-level progress; at level `L`, the threshold to reach `L + 1` is `xpPerLevel * L` (default `100 * L`). `applyXpGain` adds the integer award and loops while `xp >= threshold`, subtracting the threshold, incrementing `level`, incrementing `skillPoints`, and counting the level-up; the remainder carries forward and one award can trigger multiple level-ups.
+- Successful `SELL_CANDY` awards flat `balance.xpPerSuccessfulSale` (default `20`) once per successful sale regardless of quantity, with no additional RNG draw. Rejected and invalid sales award no XP. Successful sale events append `XpGained { amount, xp, level }` (post-award values, emitted when `amount > 0`) then one `LevelUp { level, skillPoints }` per level gained in ascending order, before `ClockAdvanced`.
+- `LEARN_SKILL` (`{ skillId }`) validates in order: `status === 'playing'`, known skill string, current rank (`player.skills[skillId] ?? 0`) `< maxRank`, and `skillPoints >= 1`. Invalid commands return an error with unchanged state/clock/RNG/events. Valid learning clones state, spends one skill point, sets rank to `currentRank + 1`, advances the clock by `learnSkillTimeCostMinutes` (default `15`, with day rollover and existing day-rollover autosave), consumes no RNG, and emits `SkillLearned { skillId, rank, skillPoints }` then `ClockAdvanced`.
+- Existing `calculateSkillSuccessBonus` sums `rank * saleSuccessBonusPerRank` for learned skills and feeds the sale preview `skillBonus` and `successChance` (clamped to `minSuccessChance..maxSuccessChance`), so learning a skill immediately updates sale previews. Loaded-state validation rejects unknown skill IDs, ranks outside `0..maxRank`, and `player.xp >= xpPerLevel * level` (when level/xp/balance are otherwise valid); no save schema bump is required.
+
 ---
 
 ## 8. Simulation systems
@@ -1001,7 +1024,7 @@ reputationGained = min(
 | Police | Threshold detection from any risk source, encounter state, bribe/surrender resolution, arrest state |
 | Charity / Reputation | Integer-scaled charity formula, bounded reputation, future trust effects |
 | Channels | Unlock requirements and channel-specific price/risk/success modifiers, reserved passive fields |
-| Progression | XP, levels, skill points, skill effects, stats (types reserved; formulas support `skillBonus`) |
+| Progression | XP/level thresholds, skill points, deterministic `LEARN_SKILL`, skill bonus, and progression events; stats remain reserved |
 | Time | Action-based day/minute advancement and rollover |
 | Travel | Deterministic district travel validation, spawn placement, visited flag, travel time cost, events |
 | NPC | Relationship, trust/preferences, interaction counts, future schedules |
@@ -1020,7 +1043,7 @@ Systems are small functions/modules rather than one large `GameState` class. The
 - **PreloadScene:** Loads every configured district Tiled map via the pure relative URL helper (`assets/maps/<tilemapKey>.tmj`, never leading-slash `/assets/...`) plus the bitmap font (`tileset-16` runtime texture via Boot) using relative asset URLs; show a loading bar.
 - **MainMenuScene:** Title screen with New Game, Continue, and Load Game (no settings placeholder in the slice). This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only canvas seed input is shown when `import.meta.env.DEV`).
 - **WorldScene:** Builds/rebuilds the active district from state/content via pure `buildDistrictWorld` (tilemap, player, NPCs, supplier, charity, collision, interaction targets, camera bounds). On new game, load, or travel it disposes prior map layers/entities/controllers/subscriptions, creates destination entities and prompts, and emits interaction prompt changes (`candyland:prompt-changed`) for the HUD; the prompt is drawn by the HUD, not world-space text. It also re-syncs on scene resume.
-- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals (including City Map), toasts, and save/load screens. After successful travel dispatch it closes City Map and Pause only on success and refreshes both HUD and world; on rejection it keeps the map open with a readable error. Travel feedback adds a toast and confirm tone.
+- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals (including City Map and Skills), toasts, and save/load screens. After successful travel dispatch it closes City Map and Pause only on success and refreshes both HUD and world; on rejection it keeps the map open with a readable error. Travel feedback adds a toast and confirm tone. The pause-menu Skills screen uses `selectSkillsView` and dispatches `LEARN_SKILL`; on success it stays open and refreshes (toast/audio via `SkillLearned`/`LevelUp` events), and on failure it stays open with an inline error.
 
 The UI scene must not duplicate simulation rules. It renders view models and dispatches commands/session operations.
 
@@ -1051,7 +1074,7 @@ The first version builds a small reusable toolkit instead of creating every menu
 - `Label` and bitmap-font typography helpers
 - `ProgressBar` for heat, XP, and health-like meters
 - `QuantitySelector`
-- `ListView` for inventory, save slots, dialogue choices, and City Map district rows (current/visited badges, disabled current district)
+- `ListView` for inventory, save slots, dialogue choices, City Map district rows (current/visited badges, disabled current district), and Skills rows (rank/bonus/status badges)
 - `Modal` with focus trapping and input blocking on a modal stack (`src/ui/ModalStack.ts` stores previous focus tokens so closing a modal restores focus to the control/screen underneath)
 - `Toast` plus the pure `ToastQueue` presenter for transient feedback
 - `TextInput` canvas field for numeric charity entry and the DEV-only seed override
@@ -1076,14 +1099,14 @@ The theme centralizes palette colors, bitmap font key/sizes, border thickness, s
 
 | Context | `Escape` | `Enter`/`E`/`Space` | `P` | `I`/`Tab` |
 |---|---|---|---|---|
-| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load, City Map) | Close/cancel top modal (skips dialogue actions); City Map Escape returns to Pause | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
+| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load, City Map, Skills) | Close/cancel top modal (skips dialogue actions); City Map/Skills Escape returns to Pause | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
 | Pause menu open | Close pause and resume | Activate focused control | Close pause and resume | Ignored |
 | Police encounter modal open | Ignored (must resolve via Bribe or Accept Arrest; never opens Pause) | Activate focused control (Bribe/Accept Arrest) | Ignored | Ignored |
 | No modal, `status === 'playing'` | Open pause menu | World Interact | Open pause menu | Toggle inventory screen |
 | Title screen | Ignored | Activate focused title action | Ignored | Ignored |
 | Arrest screen (`status === 'arrested'`) | Ignored | Activate focused arrest action (Load Game/New Game) | Ignored | Ignored |
 
-- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. City Map is a modal pushed on top of Pause from the `City Map` pause-menu button; `Escape` closes only City Map back to Pause, and no new global hotkey or input-precedence rule is added. `Escape` never dismisses the police encounter or arrest screen.
+- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. City Map and Skills are `cityMap`/`skills` modals pushed on top of Pause from pause-menu buttons; `Escape` closes only the submenu back to Pause, and no new global hotkey or input-precedence rule is added. `Escape` never dismisses the police encounter or arrest screen.
 - `P` opens or closes Pause only with an empty modal stack in `playing`; it is ignored in dialogue, all other modals, `policeEncounter`, title, and `arrested`.
 - `I`/`Tab` toggles the inventory screen only while `status === 'playing'` with no blocking modal; it is ignored inside dialogue, all other modals, `policeEncounter`, title, and `arrested`.
 - Action keys are edge-triggered (`JustDown`) and consumed by the active context. After a modal/dialogue closes, a short input suppression (`150 ms` or until key-up) prevents the closing key press from re-triggering world Interact on a nearby NPC.
@@ -1149,8 +1172,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 - **Can save:** `canSave(state)` is true only when `status === 'playing'`. Manual save is blocked in `policeEncounter` and `arrested`.
 - **Manual save:** writes envelope to selected manual slot. If the slot is occupied, the UI requires explicit overwrite confirmation; the saved envelope gets a new `saveId`, current `savedAt`, and accumulated `playtimeMs`.
-- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, restock, donation, successful bribe, or valid district travel) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
-- **Load:** reads, validates, migrates if supported, validates content references, sanitizes position (out-of-bounds/solid → spawn fallback), restores state and accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
+- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, restock, donation, successful bribe, valid district travel, or valid `LEARN_SKILL`) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
+- **Load:** reads, validates, migrates if supported, validates content references (including unknown skill IDs, out-of-range skill ranks, and XP at/above the current level threshold), sanitizes position (out-of-bounds/solid → spawn fallback), restores state/progression/accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
 - **Delete:** deletes a slot after explicit confirmation; other slots are unaffected.
 - **Continue:** selects the most recent valid save across all fixed slots by highest `savedAt`; corrupt/invalid slots are ignored. Ties on equal `savedAt` are broken deterministically by slot priority `slot-1` > `slot-2` > `slot-3` > `autosave`. If no valid save exists, Continue is disabled/shows an empty-state message.
 - **Export:** exports the selected slot's envelope JSON as a file download using relative/browser APIs; no server involved. Slot-backed export requires readable storage; exporting the active in-memory session envelope remains available when storage is unavailable (see below).
@@ -1215,22 +1238,24 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - Inventory add/remove, stacking, zero quantities, insufficient stock
 - Supplier restock: sufficient/insufficient funds, stock cap, validation, time/events, `flags.metSupplier` set only on valid purchases
 - Sale price rounding/integer outputs, success-chance clamping, tag affinity, heat penalty, skill bonus
+- Progression helpers (thresholds, remainder carry, multiple level-ups, invalid inputs), flat sale XP on success only, rejected/invalid sale XP isolation, `LEARN_SKILL` validation/time/rollover/events/no RNG, and learned skill rank preview bonus
 - All-or-nothing sale uses exactly one RNG draw; success/rejection state changes including `npc.interactions`/`relationship`, stats, channel sales count, and `flags.firstSaleCompleted`
 - Zero-stock sale rejection and no state change
 - Heat clamping at 0 and 100; heat label bands
 - Police trigger from any heat-increasing action (including rejected sales)
 - Successful/failed/unaffordable bribe; `ACCEPT_ARREST`; post-bribe heat `< 100`; no money deduction on failed bribe; `stats.bribesAttempted`
 - Charity validation, integer formulas, strict split-donation scenario (`$8 + $8` gives +2 reputation vs `$16` gives +3; both reduce heat by 16), reputation clamp, `stats.totalDonated`
-- Action-based clock advancement and day rollover
+- Action-based clock advancement and day rollover (including `LEARN_SKILL` rollover/autosave eligibility)
 - Deterministic `TRAVEL_TO_DISTRICT`: successful spawn/facing/visited/time/events, invalid unknown/same/blocked-status isolation, RNG isolation, time rollover, autosave eligibility, replay determinism, and save/load restoration in Uptown
 - Autosave trigger from any valid command that increments `clock.day` while playing (including a non-rest sale or travel crossing midnight), never in `policeEncounter`/`arrested`
 - Save eligibility (blocked in encounter/arrested), Continue selection with timestamp tie-break, schema v1→v2 content-aware migration on load and import (real legacy fixture, backfill defaults, preserved progress/RNG/saveId/target slot), corrupt/future rejection, content/version validation, out-of-bounds position fallback
 - Shipped two-district content/map validation and Uptown rejection cases; map URL helper/preload list; pure district-world markers/collision/targets; City Map selector/HUD district updates
+- Shipped skill/balance validation, progression replay/save-load persistence with valid level-ups/learning, invalid progression save rejection, Skills selector and screen-state helpers (initial learnable selection, blocked-row inline reasons, submit-error precedence), source-wiring assertions, and pause seven-button layout
 - Seeded RNG reproducibility (including documented seed rolls `0.155682`/`0.966211`) and RNG isolation for invalid commands
 
 **Content validation tests**
 
-- Unique IDs including combined charity/supplier `InteractionId` collisions, cross-references, numeric ranges, MVP `ItemKind` (`candy`/`consumable`)
+- Unique IDs including combined charity/supplier `InteractionId` collisions, skill duplicate/empty IDs, cross-references, numeric ranges (including skill ranks/bonuses and progression balance), MVP `ItemKind` (`candy`/`consumable`), and channel skill unlock rank bounds
 - Dialogue graph integrity and action references
 - Map `.tmj` contract via `node:fs`: layers, object classes, `contentId` references, embedded tileset metadata, tile size, external `.tsx` rejection
 - Economic sanity: positive expected margin at low heat after restock and charity mitigation
@@ -1244,7 +1269,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 - New game → restock → sale → rejected sale → heat threshold → police encounter → bribe/arrest
 - New game → charity donation → heat reduction and reputation
-- Save → serialize → load → continue with identical state including RNG continuation
+- Save → serialize → load → continue with identical state including progression (`level`/`xp`/`skillPoints`/`skills`), clock, and RNG continuation
+- Sale → level-up → `LEARN_SKILL` → save/load and mid-sequence/fresh two-session replay determinism; invalid learn commands leave state/clock/RNG/autosave unchanged
 - Cross-slot import target override and saveId preservation
 - Corrupt slot listing isolation, storage quota/unavailable error propagation, unavailable-storage degraded path where slot operations fail typed `unavailable` while active-session export still produces a valid envelope
 - Same seed + command sequence → strict deep-equal `GameState` and `GameEvent[]`
@@ -1257,16 +1283,18 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - Clock formatting (`Day 1 08:00`)
 - Dialogue view model with choices/actions
 - Save-slot metadata and Continue selection
+- Skills view-model (level, XP-to-next, progress fraction, skill points, learn time, rank/bonus/min-max availability reasons) and screen state helpers (initial selection, selection preservation/preference, blocked-row messages, submit-error precedence, bounded wrapping wiring, and pause seven-button layout)
 
 ### Manual browser verification
 
-> **Container note (2026-12-31):** this checklist (extended for the `add-city-districts` second district, City Map travel, and schema v2 migration) was verified with automated test/typecheck/lint/boundary/build/OpenSpec-validation checks locally, but a browser binary is not installed in the agent container. Live browser execution (including both maps under a nested subpath, City Map travel, Uptown interactions, and v1→v2 browser save migration) remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`. Docker CLI is also unavailable in the agent container, so Dockerfile/compose validation is static only.
+> **Container note (2026-12-31):** this checklist (extended for `add-city-districts` and the `add-progression-and-skills` XP/level/skill systems) was verified with automated test/typecheck/lint/boundary/build/OpenSpec-validation checks locally, but a browser binary is not installed in the agent container. Live browser execution (including both maps under a nested subpath, City Map travel, Uptown interactions, pause-menu Skills learning/refresh/inline errors, visual checks, and v1→v2 browser save migration) remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`. Docker CLI is also unavailable in the agent container, so Dockerfile/compose validation is static only.
 
 - `npm run dev` starts the game locally (binding `0.0.0.0` in the container).
 - `npm run build` produces a static `dist/` bundle.
 - The production build loads from a nested subpath (for example `/candyland/`) with no 404s.
 - WebGL-unavailable fallback displays a readable message.
-- Refresh after save restores the correct state; corrupt slot/quota errors behave; unavailable storage disables slot actions but active-session export still downloads.
+- Refresh after save restores the correct state including level, XP, skill points, and skill ranks; corrupt slot/quota errors behave; unavailable storage disables slot actions but active-session export still downloads.
+- Pause → Skills shows level/XP/skill points, skill rows, and disabled/blocked reasons; learning updates rank/points/bonus and clock with toast/audio; Escape returns to Pause.
 - Keyboard and mouse both work in menus; `Escape`/`P`/`I`/`Tab` precedence and input suppression behave, including `P` and `I`/`Tab` being ignored in modals, dialogue, `policeEncounter`, title, and `arrested`.
 - Movement is blocked by collisions; diagonal speed matches cardinal; facing follows horizontal priority.
 - Modals block world movement; blur/visibility clears held keys.
@@ -1306,13 +1334,13 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the player has candy and opens a valid sale interaction,  
 **When** they choose a quantity and confirm an all-or-nothing successful sale,  
-**Then** inventory quantity decreases, money increases by the integer `unitPrice * quantity`, heat increases by the integer computed risk, time advances, and a success notification/event is shown.
+**Then** inventory quantity decreases, money increases by the integer `unitPrice * quantity`, heat increases by the integer computed risk, time advances, XP increases by the flat `xpPerSuccessfulSale` (with level-ups/skill points as thresholds are met), and success/XP/level feedback is shown.
 
 ### AC6: Handle a rejected sale
 
 **Given** the player attempts a sale and the seeded outcome is failure,  
 **When** the sale resolves,  
-**Then** candy is not removed, money does not increase, the rejection risk is applied (and can trigger the police encounter), time advances, and a rejection message is shown.
+**Then** candy is not removed, money does not increase, XP/level do not increase, the rejection risk is applied (and can trigger the police encounter), time advances, and a rejection message is shown.
 
 ### AC7: Prevent invalid sales and handle zero stock
 
@@ -1348,7 +1376,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the player has made progress while `playing`,  
 **When** they save to a slot, refresh the browser, and load that slot,  
-**Then** money, heat, reputation, inventory, player position/facing, district, clock, flags, stats, status, and RNG state are restored; event-log-dependent state no longer exists; saving is blocked in `policeEncounter`/`arrested`, and out-of-bounds/solid saved positions fall back to the district spawn point.
+**Then** money, heat, reputation, inventory, player position/facing, district, clock, flags, stats, status, progression (`level`/`xp`/`skillPoints`/`skills`), and RNG state are restored; event-log-dependent state no longer exists; saving is blocked in `policeEncounter`/`arrested`, and out-of-bounds/solid saved positions fall back to the district spawn point.
 
 ### AC13: Export and import a save
 
@@ -1360,7 +1388,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the same seed and the same sequence of valid commands,  
 **When** two game instances process those commands,  
-**Then** they produce strict deep-equal final `GameState` and emitted `GameEvent[]`; invalid commands consume no RNG draws; saves continue the same RNG sequence.
+**Then** they produce strict deep-equal final `GameState` and emitted `GameEvent[]`; invalid commands (including invalid `LEARN_SKILL`) consume no RNG draws; saves continue the same RNG sequence, including mid-sequence progression/learning.
 
 ### AC15: Core/UI boundary
 
@@ -1392,6 +1420,12 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 **When** they confirm travel to `uptown`,
 **Then** `TRAVEL_TO_DISTRICT` validates and resolves deterministically with no RNG draw, places the player at Uptown's spawn facing down, marks Uptown visited, advances the clock by `travelTimeCostMinutes` (30), emits `DistrictTraveled` and `ClockAdvanced`, closes City Map and Pause only after success, renders Uptown's map/NPC/supplier/charity entities, and updates the HUD to `Uptown`; current-district selects/cancels and blocked/unknown travel leave state/time/RNG unchanged, and schema v1 saves continue via content-aware v2 migration.
 
+### AC20: Progression and skills (add-progression-and-skills)
+
+**Given** the player is playing with shipped content (`xpPerSuccessfulSale` 20, `xpPerLevel` 100, `learnSkillTimeCostMinutes` 15, skills Smooth Talker and Cold Reader),
+**When** they complete successful sales, level up, and learn a skill from the pause-menu Skills screen,
+**Then** successful sales award flat XP with no extra RNG draw and rejected/invalid sales award none; level thresholds `xpPerLevel * L` carry remainder, support multiple level-ups, grant +1 skill point per level, and emit `XpGained`/`LevelUp`; Skills shows level/XP progress/skill points/rows with rank, bonus, and availability reason; `LEARN_SKILL` validates playing/known skill/max rank/skill points, spends one point, raises rank, advances time with rollover/autosave, consumes no RNG, and emits `SkillLearned`/`ClockAdvanced`; learned ranks increase sale preview skill bonus; invalid learning leaves state/clock/RNG unchanged and keeps the screen open with an inline error; Escape returns to Pause; progression persists through schema 2 save/load and deterministic replay.
+
 ### AC-to-capability mapping
 
 | AC | Primary capability/capability area | Owning change |
@@ -1415,6 +1449,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 | AC17 | `inventory-management` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
 | AC18 | `simulation-core`, `game-shell` | `add-simulation-core` (validation), `add-canvas-ui-and-saves` (error screen), `add-city-districts` (two-map validation) |
 | AC19 | `city-districts` | `add-city-districts` |
+| AC20 | `progression-and-skills` | `add-progression-and-skills` |
 
 ---
 
@@ -1492,7 +1527,7 @@ The original oversized single change was split into four sequential OpenSpec cha
 
 **Exit criteria**
 
-- AC1–AC18 pass or have documented exceptions (and AC19 is added by `add-city-districts`).
+- AC1–AC18 pass or have documented exceptions (AC19 is added by `add-city-districts` and AC20 by `add-progression-and-skills`).
 - Production build works under a nested subpath with WebGL fallback and audio gesture behavior.
 - `README.md`, `NOTES.md`, `docs/architecture.md`, and `AGENTS.md` reflect the implemented architecture.
 
@@ -1516,6 +1551,23 @@ The original oversized single change was split into four sequential OpenSpec cha
 
 **Status:** Implemented; automated verification passes. Host/manual browser QA pending per the QA checklist; archive after review.
 
+### Change 6 — `add-progression-and-skills`
+
+**Deliverables**
+
+- Two shipped skills (`smooth-talker`, `cold-reader`), content validation for skill definitions/unlock ranks and progression balance, `CONTENT_VERSION` `1.2.0`
+- `xpPerSuccessfulSale`/`xpPerLevel`/`learnSkillTimeCostMinutes` balance defaults, deterministic XP/level helper (threshold `xpPerLevel * L`, remainder, multiple level-ups, +1 skill point per level), and `XpGained`/`LevelUp` events on successful sales only
+- `LEARN_SKILL` command/time cost/validation, `SkillLearned` event, no-RNG isolation, day-rollover autosave, and sale skill-bonus preview integration
+- Pure Skills selectors and pause-menu `Skills` screen/modal with learning, inline errors, refresh, and no new global hotkey
+- Progression unit/integration/fresh two-session valid-replay/save-load/selector/Skills-screen-state tests, pause seven-button layout test, updated README/NOTES/AGENTS/architecture/QA checklist, and AC20
+
+**Exit criteria**
+
+- `npm run test`, `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`, `npm run build`, and `npx openspec validate add-progression-and-skills --strict` pass.
+- Host/manual browser checks (Skills learn flow/visual fit, live toast/audio) remain pending/skipped in the agent container because no browser binary exists; Docker-level checks are skipped because the `docker` CLI is unavailable. No dependency/container changes are needed.
+
+**Status:** Implemented and archived at `openspec/changes/archive/2026-12-31-add-progression-and-skills/`; automated verification passes. Host/manual browser QA pending per the QA checklist.
+
 ---
 
 ## 15. Risks and mitigations
@@ -1527,7 +1579,7 @@ The original oversized single change was split into four sequential OpenSpec cha
 | Simulation and Phaser state become duplicated | Bugs and save inconsistencies | Core owns persistent state; Phaser owns only transient render data; selectors and one-way commands; transform flush before save/interact |
 | Save format changes during development | Broken test saves | Single schemaVersion on envelope + migrations from first format; contentVersion and content-ID validation |
 | Balance formulas are guessed | Gameplay may feel unfair or trivial | Keep numbers in config/content; deterministic tests assert integer outputs and economic viability; tune after playable slice |
-| Scope expands to all districts/channels/skills early | Vertical slice never ships | Four sequential changes; placeholders/types only for future systems |
+| Scope expands to all districts/channels/skills early | Vertical slice never ships | Sequential changes; implement one playable slice at a time and leave placeholders/types only for deferred systems |
 | Static subpath hosting breaks asset URLs | Blank game on itch.io/GitHub Pages | `base: './'`, relative URLs, nested-path server verification in bootstrap and QA |
 | File picker blocked by browser gesture rules | Import unusable | Hidden input clicked synchronously in pointer/key handler; clear value; restore focus |
 | Save corruption/quota errors | Lost progress or blocked UI | Typed storage errors, per-slot isolation, corrupt badges, no overwrite on invalid import, active-session export fallback while slot import/export require storage |
@@ -1540,7 +1592,7 @@ The original oversized single change was split into four sequential OpenSpec cha
 1. Should heat decay passively over in-game time in a future version, or only through charity, bribes, and low-risk behavior? (Deferred; not in slice.)
 2. Should proactive bribery outside encounters be added? (Deferred; reserve `OFFER_BRIBE` context if needed.)
 3. Should police heat become district-specific? (Deferred.)
-4. What XP/skill effects should the skill tree contain? (Types/formula prepared; content deferred.)
+4. What additional branching skill-tree prerequisites and non-sale skill effects should be added later? (Basic XP/levels/skill points and two sale-success skills are implemented in `add-progression-and-skills`; further effects are deferred.)
 5. How should internet/home/car passive channels use upkeep, capacity, and time? (Reserved fields only.)
 6. Will arrest remain terminal or become jail/bail/confiscation in a future version? (Slice is terminal.)
 7. What pixel font and art/audio assets will be used, and what are their licenses? (Placeholder/bitmap font required for slice.)
@@ -1562,3 +1614,4 @@ The original oversized single change was split into four sequential OpenSpec cha
 - **2026-12-31:** Applied architecture critique Round 2 follow-ups: standardized autosave on any valid day-incrementing domain command while playing; corrected charity worked-example math (`$8 + $8` vs `$16`) and strict subadditivity test; clarified storage-unavailable degradation (slot actions require storage; active-session export remains available); split pure tileset constants from Phaser placeholder texture generation; specified exact NPC/flag/stat deltas, `P` and `I`/`Tab` input precedence, `transition` dependencies narrowed to `{ content }`, deterministic Continue tie-breaker and autosave-row actions, combined `InteractionId` uniqueness with deferred `key` item kind, Docker Node version assertion and staged `PreloadScene` assets, and `Math.imul`/`>>> 0` RNG guidance.
 - **2026-12-31:** Implemented the complete vertical slice (`bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`): bitmap font + 640×360 UI/modal stack, central input precedence and suppression, title/HUD/dialogue/all screens, localStorage adapter and browser file picker/download, gesture-gated audio, startup content-validation error screen, and automated selector/controller/storage/audio/input tests. No new npm/runtime dependencies or container changes were required. Host/manual browser QA was not executable in the agent container (no browser binary) and remains recorded as pending in the QA checklist.
 - **2026-12-31:** Implemented `add-city-districts`: second district `uptown` (24×14 Tiled map, Uptown modifiers, Salted Caramel/Jules/uptown-supplier/uptown-charity, content `1.1.0`), deterministic `TRAVEL_TO_DISTRICT` with 30-minute `travelTimeCostMinutes` and `DistrictTraveled` event, save schema v2 with content-aware v1→v2 runtime backfill, multi-map preload and WorldScene rebuild via pure district-world helpers, pause-menu City Map screen/selectors and travel dispatch/feedback, schema/migration/travel/UI/map tests, and synchronized docs/QA. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.
+- **2026-12-31:** Implemented `add-progression-and-skills`: skill content/validation (`smooth-talker`, `cold-reader`, content `1.2.0`), balance progression defaults (`20` XP/sale, `100` XP/level, `15` min learn time), deterministic XP/level-ups (`xpPerLevel * L`, remainder, multiple level-ups, +1 skill point/level, `XpGained`/`LevelUp` events), `LEARN_SKILL`/`SkillLearned` with no RNG and rollover autosave, learned skill bonus in sale previews, pure Skills selectors and pause-menu `SkillsScreen`/modal with inline errors and refresh, progression replay/save-load/selector/content tests, and synchronized docs/QA/AC20. No save schema bump, dependencies, or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.

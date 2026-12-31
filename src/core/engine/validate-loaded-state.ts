@@ -81,11 +81,26 @@ export function validateGameState(
     if (!isFacing(state.player.facing)) {
       push(`player facing '${String(state.player.facing)}' is invalid.`);
     }
-    if (!isInteger(state.player.level) || state.player.level < 1) {
+    const levelValid = isInteger(state.player.level) && state.player.level >= 1;
+    const xpValid = isInteger(state.player.xp) && state.player.xp >= 0;
+    if (!levelValid) {
       push('player.level must be an integer >= 1.');
     }
-    if (!isInteger(state.player.xp) || state.player.xp < 0) {
+    if (!xpValid) {
       push('player.xp must be a nonnegative integer.');
+    }
+    if (
+      levelValid &&
+      xpValid &&
+      isInteger(content.balance.xpPerLevel) &&
+      content.balance.xpPerLevel >= 1
+    ) {
+      const xpToNextLevel = content.balance.xpPerLevel * state.player.level;
+      if (state.player.xp >= xpToNextLevel) {
+        push(
+          `player.xp must be less than ${xpToNextLevel} for level ${state.player.level}.`,
+        );
+      }
     }
     if (!isInteger(state.player.skillPoints) || state.player.skillPoints < 0) {
       push('player.skillPoints must be a nonnegative integer.');

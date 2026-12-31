@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS } from '../theme/colors';
+import { PAUSE_MENU_PANEL, getPauseMenuButtonRect } from '../theme/layout';
 import { Button } from '../widgets/Button';
 import { Label } from '../widgets/Label';
 import { Panel } from '../widgets/Panel';
@@ -10,6 +11,7 @@ export interface PauseMenuScreenOptions {
   muted: boolean;
   onResume: () => void;
   onCityMap: () => void;
+  onSkills: () => void;
   onSaveGame: () => void;
   onLoadGame: () => void;
   onToggleMute: () => boolean;
@@ -22,16 +24,13 @@ export class PauseMenuScreen extends ScreenBase {
   constructor(scene: Phaser.Scene, options: PauseMenuScreenOptions) {
     super(scene);
     this.setRequestClose(options.onResume);
-    const x = 180;
-    const y = 50;
-    const width = 280;
-    const height = 260;
+    const { x, y, width, height } = PAUSE_MENU_PANEL;
     const panel = new Panel(scene, x, y, width, height, {
       fillColor: COLORS.panel,
       borderColor: COLORS.accent,
       borderWidth: 2,
     });
-    const title = new Label(scene, x + width / 2, y + 24, 'Paused', {
+    const title = new Label(scene, x + width / 2, y + 22, 'Paused', {
       size: 16,
       tint: COLORS.accent,
       originX: 0.5,
@@ -39,47 +38,65 @@ export class PauseMenuScreen extends ScreenBase {
     });
     this.addToRoot(panel, title);
 
-    const buttonX = x + 40;
-    const buttonWidth = width - 80;
-    const resume = new Button(scene, buttonX, y + 46, {
+    const resumeRect = getPauseMenuButtonRect(0);
+    const cityMapRect = getPauseMenuButtonRect(1);
+    const skillsRect = getPauseMenuButtonRect(2);
+    const saveRect = getPauseMenuButtonRect(3);
+    const loadRect = getPauseMenuButtonRect(4);
+    const muteRect = getPauseMenuButtonRect(5);
+    const titleRect = getPauseMenuButtonRect(6);
+    const resume = new Button(scene, resumeRect.x, resumeRect.y, {
       id: 'pause-resume',
       label: 'Resume',
-      width: buttonWidth,
+      width: resumeRect.width,
+      height: resumeRect.height,
       kind: 'primary',
       onClick: options.onResume,
     });
-    const cityMap = new Button(scene, buttonX, y + 76, {
+    const cityMap = new Button(scene, cityMapRect.x, cityMapRect.y, {
       id: 'pause-city-map',
       label: 'City Map',
-      width: buttonWidth,
+      width: cityMapRect.width,
+      height: cityMapRect.height,
       onClick: options.onCityMap,
     });
-    const save = new Button(scene, buttonX, y + 106, {
+    const skills = new Button(scene, skillsRect.x, skillsRect.y, {
+      id: 'pause-skills',
+      label: 'Skills',
+      width: skillsRect.width,
+      height: skillsRect.height,
+      onClick: options.onSkills,
+    });
+    const save = new Button(scene, saveRect.x, saveRect.y, {
       id: 'pause-save',
       label: 'Save Game',
-      width: buttonWidth,
+      width: saveRect.width,
+      height: saveRect.height,
       enabled: options.canSave,
       onClick: options.onSaveGame,
     });
-    const load = new Button(scene, buttonX, y + 136, {
+    const load = new Button(scene, loadRect.x, loadRect.y, {
       id: 'pause-load',
       label: 'Load Game',
-      width: buttonWidth,
+      width: loadRect.width,
+      height: loadRect.height,
       onClick: options.onLoadGame,
     });
-    this.muteButton = new Button(scene, buttonX, y + 166, {
+    this.muteButton = new Button(scene, muteRect.x, muteRect.y, {
       id: 'pause-mute',
       label: options.muted ? 'Sound: Off (Mute)' : 'Sound: On',
-      width: buttonWidth,
+      width: muteRect.width,
+      height: muteRect.height,
       onClick: () => {
         const muted = options.onToggleMute();
         this.muteButton.setLabel(muted ? 'Sound: Off (Mute)' : 'Sound: On');
       },
     });
-    const titleButton = new Button(scene, buttonX, y + 196, {
+    const titleButton = new Button(scene, titleRect.x, titleRect.y, {
       id: 'pause-title',
       label: 'Return to Title',
-      width: buttonWidth,
+      width: titleRect.width,
+      height: titleRect.height,
       kind: 'danger',
       onClick: options.onReturnToTitle,
     });
@@ -93,6 +110,7 @@ export class PauseMenuScreen extends ScreenBase {
     this.addToRoot(
       resume,
       cityMap,
+      skills,
       save,
       load,
       this.muteButton,
@@ -101,6 +119,7 @@ export class PauseMenuScreen extends ScreenBase {
     );
     this.registerControl(resume, { initialFocus: true });
     this.registerControl(cityMap);
+    this.registerControl(skills);
     if (options.canSave) this.registerControl(save);
     this.registerControl(load);
     this.registerControl(this.muteButton);

@@ -40,7 +40,7 @@ describe('save envelope serialization', () => {
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
     expect(CURRENT_SCHEMA_VERSION).toBe(2);
-    expect(CONTENT_VERSION).toBe('1.1.0');
+    expect(CONTENT_VERSION).toBe('1.2.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');

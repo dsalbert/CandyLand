@@ -1,4 +1,4 @@
-import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId } from '@core/types/ids';
+import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
 import type { Facing } from '@core/types/common';
 
 export interface SellCandyCommand {
@@ -7,6 +7,11 @@ export interface SellCandyCommand {
   channelId: ChannelId;
   npcId: NpcId;
   quantity: number;
+}
+
+export interface LearnSkillCommand {
+  type: 'LEARN_SKILL';
+  skillId: SkillId;
 }
 
 export interface BuyCandyStockCommand {
@@ -52,6 +57,7 @@ export interface SetPlayerFacingCommand {
 
 export type DomainCommand =
   | SellCandyCommand
+  | LearnSkillCommand
   | BuyCandyStockCommand
   | DonateCharityCommand
   | OfferBribeCommand
@@ -67,6 +73,7 @@ export type CommandType = Command['type'];
 
 export type TimeCostCommandType =
   | 'SELL_CANDY'
+  | 'LEARN_SKILL'
   | 'BUY_CANDY_STOCK'
   | 'DONATE_CHARITY'
   | 'OFFER_BRIBE'
@@ -75,6 +82,7 @@ export type TimeCostCommandType =
 
 export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'SELL_CANDY',
+  'LEARN_SKILL',
   'BUY_CANDY_STOCK',
   'DONATE_CHARITY',
   'OFFER_BRIBE',

@@ -18,6 +18,27 @@ export interface Rect {
   height: number;
 }
 
+export const PAUSE_MENU_PANEL: Rect = {
+  x: 180,
+  y: 50,
+  width: 280,
+  height: 260,
+};
+export const PAUSE_MENU_BUTTON_COUNT = 7;
+
+/** Top-left rect for the numbered pause-menu button (0..6). */
+export function getPauseMenuButtonRect(index: number): Rect {
+  if (!Number.isInteger(index) || index < 0 || index >= PAUSE_MENU_BUTTON_COUNT) {
+    throw new RangeError(`Pause menu button index must be 0..${PAUSE_MENU_BUTTON_COUNT - 1}.`);
+  }
+  return {
+    x: PAUSE_MENU_PANEL.x + 40,
+    y: PAUSE_MENU_PANEL.y + 42 + index * 27,
+    width: PAUSE_MENU_PANEL.width - 80,
+    height: 22,
+  };
+}
+
 export function isWithinCanvas(rect: Rect, width = GAME_WIDTH, height = GAME_HEIGHT): boolean {
   return (
     rect.x >= 0 &&

@@ -1,7 +1,7 @@
 # CandyLand Vertical Slice — Manual QA Checklist
 
-- **Status:** Implementation complete (2026-12-31), including the `add-city-districts` second-district/City Map/schema v2 expansion. Automated checks pass in the agent container; **manual browser execution is pending/skipped in the agent container because no browser binary is installed** — run this checklist on a host desktop with Chromium/Firefox (and Safari where available). Docker-level checks are also skipped because the `docker` CLI is unavailable (static review only).
-- **Scope:** Acceptance criteria AC1–AC19 from `docs/architecture.md` (AC19 covers district travel/City Map/content-expansion migration)
+- **Status:** Implementation complete (2026-12-31), including the `add-city-districts` second-district/City Map/schema v2 expansion and the `add-progression-and-skills` XP/level/skill/Skills-screen expansion. Automated checks pass in the agent container; **manual browser execution is pending/skipped in the agent container because no browser binary is installed** — run this checklist on a host desktop with Chromium/Firefox (and Safari where available). Docker-level checks are also skipped because the `docker` CLI is unavailable (static review only).
+- **Scope:** Acceptance criteria AC1–AC20 from `docs/architecture.md` (AC19 covers district travel/City Map/content-expansion migration; AC20 covers progression and skills)
 - **Target browsers:** Current desktop Chromium and Firefox (Safari where available), at `1280×720` and `1920×1080`
 - **Commands:**
   - `npm run dev` (dev server binds `0.0.0.0`; open the printed URL)
@@ -17,15 +17,15 @@ Default content uses `baseSaleSuccess = 0.65`, matching tag affinity bonus `+0.0
 | `candyland` | `0.1557` | Success (roll `< 0.70`) | Open `?seed=candyland` (or the DEV-only seed input) and select New Game |
 | `lucky` | `0.9662` | Rejection (roll `>= 0.70`) | Open `?seed=lucky` (or the DEV-only seed input) and select New Game |
 
-Additional defaults useful during QA: starting money `30`, starting candy `10`, Downtown district multipliers `1.0`/`1.0`/demand `0`, Downtown sale unit price `7`, one-candy success risk `2` heat, rejection risk `1` heat, supplier unit cost `2`, charity `$1` per heat / `$5` per reputation with minimum `$5`, bribe cost `25`, bribe success chance `0.50`, bribe heat reduction `60`, heat labels `Low` (0–24), `Watch` (25–49), `High` (50–74), `Critical` (75–99), `Bust` (100). Uptown (content version `1.1.0`) uses price/risk multipliers `1.25`/`1.2` and demand `+0.05`; Salted Caramel has base price `9`, risk `2`, tags `rich`/`sweet`; `uptown-supplier` sells it for `3`; Jules prefers `rich`/`sweet`; travel costs `30` minutes by default and consumes no RNG. Save schema is version `2`; valid version `1` saves migrate on load/import with Uptown unvisited and default Jules runtime state.
+Additional defaults useful during QA: starting money `30`, starting candy `10`, starting level `1`, XP `0`, skill points `0`, Downtown district multipliers `1.0`/`1.0`/demand `0`, Downtown sale unit price `7`, one-candy success risk `2` heat, rejection risk `1` heat, supplier unit cost `2`, charity `$1` per heat / `$5` per reputation with minimum `$5`, bribe cost `25`, bribe success chance `0.50`, bribe heat reduction `60`, heat labels `Low` (0–24), `Watch` (25–49), `High` (50–74), `Critical` (75–99), `Bust` (100). Content version `1.2.0` uses price/risk multipliers `1.25`/`1.2` and demand `+0.05` in Uptown; Salted Caramel has base price `9`, risk `2`, tags `rich`/`sweet`; `uptown-supplier` sells it for `3`; Jules prefers `rich`/`sweet`; travel costs `30` minutes by default and consumes no RNG. Progression defaults: successful sale awards flat `20` XP (rejected/invalid sales none), level `L` needs `xpPerLevel * L = 100 * L` XP for the next level (remainder carries; multiple level-ups allowed; `+1` skill point per level), and `LEARN_SKILL` costs `15` minutes with no RNG. Skills: Smooth Talker (`smooth-talker`, max rank `5`, `+3%` sale success/rank) and Cold Reader (`cold-reader`, max rank `3`, `+5%`/rank). Save schema remains version `2`; progression fields persist without a schema bump; valid version `1` saves migrate on load/import with Uptown unvisited and default Jules runtime state.
 
 ## Automated prerequisites
 
-- [x] `npm run test` passes (includes core/content/integration/UI selectors, dialogue controller, modal stack, input precedence/suppression, audio manager, localStorage/file-adapter mocks, font/layout contract, deterministic travel, two-district map validation, City Map selectors, world map/marker/collision helpers, and schema v1→v2 migration/load/import tests).
+- [x] `npm run test` passes (includes core/content/integration/UI selectors, progression/XP/level-up and `LEARN_SKILL` tests, fresh two-session deterministic replay with valid level-ups/learning before and after save/load, progression save/load/autosave tests, Skills selectors/screen-state helpers, pause seven-button layout, dialogue controller, modal stack, input precedence/suppression, audio manager, localStorage/file-adapter mocks, font/layout contract, deterministic travel, two-district map validation, City Map selectors, world map/marker/collision helpers, and schema v1→v2 migration/load/import tests).
 - [x] `npm run typecheck` and `npm run typecheck:core` pass.
 - [x] `npm run lint` and `npm run check:boundaries` pass (including boundary violation fixtures failing as expected).
 - [x] `npm run build` passes and `dist/assets/maps/` contains both `downtown.tmj` and `uptown.tmj` with relative references.
-- [x] `npx openspec validate add-city-districts --strict` passes (prior archived changes validated separately).
+- [x] `npx openspec validate add-progression-and-skills --strict` passes (prior archived changes validated separately).
 - [ ] Host/manual browser checks below (not executable inside the agent container; no browser binary). Docker-level checks skipped (`docker` CLI unavailable; `Dockerfile`/`docker-compose.yml` unchanged and statically reviewed).
 
 ## Acceptance criteria checklist
@@ -57,12 +57,12 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 ### AC5 — Complete a candy sale
 
 - [ ] With seed `candyland`, open the sale screen from dialogue; confirm preview shows unit price `7`, total `7` for quantity `1`, success chance ~`70%`, risk `2`, and integer money values.
-- [ ] Confirm the sale; confirm inventory decreases by 1, money increases by 7, heat increases by 2, time advances by 10 minutes, and success feedback appears.
+- [ ] Confirm the sale; confirm inventory decreases by 1, money increases by 7, heat increases by 2, time advances by 10 minutes, XP increases by 20 (level 1), and success feedback appears.
 - [ ] Verify bulk quantity preview updates total/risk and uses one outcome for the whole quantity.
 
 ### AC6 — Handle a rejected sale
 
-- [ ] With seed `lucky`, sell one candy; confirm candy is not removed, money does not increase, heat increases by 1, time advances 10 minutes, and rejection feedback appears.
+- [ ] With seed `lucky`, sell one candy; confirm candy is not removed, money does not increase, XP/level/skill points do not change, heat increases by 1, time advances 10 minutes, and rejection feedback appears.
 - [ ] Confirm a rejection that pushes heat to 100 triggers the police encounter screen.
 
 ### AC7 — Prevent invalid sales and handle zero stock
@@ -95,7 +95,7 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 
 ### AC12 — Save and load
 
-- [ ] Save progress while playing; refresh the page; load the slot; confirm money, heat, reputation, inventory, position/facing, district, clock, flags, stats, and status restore.
+- [ ] Save progress while playing (including after a level-up and learning a skill); refresh the page; load the slot; confirm money, heat, reputation, inventory, position/facing, district, clock, flags, stats, status, level, XP, skill points, and skill ranks restore.
 - [ ] Travel to `uptown`, save, refresh, and load; confirm the player restores in `uptown` at the saved position/facing with `districts.uptown.visited = true` and the clock restored.
 - [ ] Confirm deterministic continuation: load a save and perform a known action; compare with uninterrupted run evidence from automated tests.
 - [ ] Confirm saving is blocked in `policeEncounter` and `arrested`.
@@ -118,9 +118,9 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 
 ### AC14 — Deterministic simulation
 
-- [ ] Automated evidence: same seed + command sequence produces strict deep-equal `GameState` and `GameEvent[]`.
+- [ ] Automated evidence: same seed + command sequence (including sales and `LEARN_SKILL`) produces strict deep-equal `GameState` and `GameEvent[]`; save/load mid-sequence continues identically.
 - [ ] Browser: `?seed=candyland` first sale succeeds; `?seed=lucky` first sale is rejected; reload/repeat produces the same result for the same sequence.
-- [ ] Confirm invalid commands do not advance RNG or time (automated test evidence).
+- [ ] Confirm invalid commands (including invalid `LEARN_SKILL`) do not advance RNG or time (automated test evidence).
 
 ### AC15 — Core/UI boundary
 
@@ -155,12 +155,22 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 - [ ] Confirm the current district row is disabled in City Map (same-district travel is unreachable through the UI and state/time/RNG/visited flags remain unchanged); confirm invalid unknown-district and blocked police-encounter/arrest travel leave state/time/RNG unchanged via automated evidence. For a UI-level travel rejection, confirm the City Map stays open and shows a readable inline error.
 - [ ] Confirm `City Map` adds no global hotkey: `P`/`I`/`Tab` precedence tests remain unchanged and `P`/`I`/`Tab` are ignored inside City Map.
 
+### AC20 — Progression and skills (add-progression-and-skills)
+
+- [ ] Start a new game; open Pause (`Esc`/`P`) and choose `Skills`; confirm the screen shows `Level 1`, `XP 0/100`, `Skill Points 0`, learn cost `15 min`, and rows for Smooth Talker (`Rank 0/5`, sale bonus `+0%`, next `+3%`) and Cold Reader (`Rank 0/3`, next `+5%`), with learning blocked/disabled and a readable reason inline when no points are available (layout fits `640×360` at `1280×720`/`1920×1080`).
+- [ ] Press `Escape` in Skills; confirm only Skills closes back to Pause with state/clock/RNG unchanged; confirm `P`/`I`/`Tab` are ignored while Skills is open.
+- [ ] Complete five successful sales (20 XP each → 100 XP) or set up an equivalent near-threshold state; confirm the fifth sale triggers `LevelUp` toast/audio, reaches level `2` with XP `0` and `1` skill point, and Skills shows `Level 2`, `XP 0/200`, `Skill Points 1` with learnable rows marked ready.
+- [ ] Select Smooth Talker and choose `Learn Skill`; confirm `LEARN_SKILL` spends 1 skill point, changes rank to `1/5`, adds `+3%` sale bonus (next `+6%`), advances the clock by 15 minutes (day rollover/autosave when crossing midnight), consumes no RNG, refreshes the Skills screen, and shows success toast/audio; confirm the post-learn zero-points refresh shows the blocked-row inline reason rather than a blank message.
+- [ ] Open a sale preview after learning; confirm the preview skill bonus is `+3%` and success chance increased from `70%` to `73%` at heat 0 (within bounds), using `candyland` seed evidence.
+- [ ] Attempt to learn with zero skill points or at max rank; confirm Learn is disabled/shows the reason, any attempted command is rejected with an inline error and keeps the Skills screen open, and state/clock/RNG stay unchanged. Automated evidence covers unknown skill, maxed rank, zero points, non-playing status, day rollover autosave, deterministic fresh two-session replay with valid learning before/after save/load, and invalid progression save rejection.
+- [ ] Save and load after leveling/learning; confirm level, XP, skill points, skill ranks, clock, and RNG restore.
+
 ## Cross-cutting checks
 
 - [ ] Input precedence: `Escape` closes the top non-blocking modal before opening pause (and cancels an open overwrite/delete confirmation before closing save/load) and never dismisses police encounter/arrest; `P` and `I`/`Tab` are ignored in modals, dialogue, `policeEncounter`, title, and `arrested`; closing a dialogue with Enter/E/Space does not immediately re-interact with the nearby NPC; `Tab` does not move browser focus while playing; arrows/space do not scroll the page.
 - [ ] Audio: before any title click/keypress, DevTools shows no running AudioContext and no sound plays; after the first gesture tones play on confirm/cancel/error; mute toggle works; hidden tab suspends audio; unsupported Web Audio produces no errors.
 - [ ] File picker: Import opens the OS picker from the direct click/key gesture; canceling restores focus to the Import control/screen; importing the same file twice works.
-- [ ] Resolution: all screens fit without scrolling/clipping at `1280×720` and `1920×1080`; bitmap font renders crisply.
+- [ ] Resolution: all screens (including Skills) fit without scrolling/clipping at `1280×720` and `1920×1080`; bitmap font renders crisply.
 - [ ] Console: no unexpected errors or warnings during the full pass.
 
 ## Results log
@@ -169,4 +179,5 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 |---|---|---|---|---|
 | 2026-12-31 | Agent container (no browser binary) | — | Skipped (automated checks only) | Manual browser checklist cannot be executed inside the agent container per AGENTS.md. Host/manual QA remains pending; automated test/typecheck/lint/boundaries/build/OpenSpec validation passed. |
 | 2026-12-31 | Agent container (`add-city-districts`, no browser binary, no `docker` CLI) | — | Skipped (automated/static checks only) | Two-district map validation (both `.tmj` in `dist/assets/maps/`), deterministic travel/autosave/replay, schema v1→v2 migration/load/import, City Map selectors, world map/marker/collision helpers, and full automated suite passed. Live browser QA (City Map travel, Uptown interactions/rendering, nested-subpath both-map loading, browser migration, visual checks) and Docker-level verification remain pending/skipped for host operators. |
+| 2026-12-31 | Agent container (`add-progression-and-skills`, no browser binary, no `docker` CLI) | — | Skipped (automated/static checks only) | Skill/balance validation, `CONTENT_VERSION` `1.2.0`, XP/level/multi-level-up and `LEARN_SKILL` rules, no-RNG/invalid isolation, time/rollover/autosave, sale skill-bonus preview, progression save/load and fresh two-session valid-replay determinism, invalid progression save rejection, Skills selectors/screen-state helpers (initial learnable selection, blocked-row inline reason, submit-error precedence), bounded wrapping source check, pause seven-button/frame layout, and full automated suite passed. Live browser QA (Skills screen open/learn/error/refresh flow, toast/audio, visual layout) and Docker-level verification remain pending/skipped for host operators. |
 | | | | | |

@@ -345,6 +345,9 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
   checkNumberRange(balance.bribeTimeCostMinutes, 'balance.bribeTimeCostMinutes', 'bribeTimeCostMinutes', 0, undefined, true, push);
   checkNumberRange(balance.restTimeCostMinutes, 'balance.restTimeCostMinutes', 'restTimeCostMinutes', 1, undefined, true, push);
   checkNumberRange(balance.travelTimeCostMinutes, 'balance.travelTimeCostMinutes', 'travelTimeCostMinutes', 0, undefined, true, push);
+  checkNumberRange(balance.xpPerSuccessfulSale, 'balance.xpPerSuccessfulSale', 'xpPerSuccessfulSale', 0, undefined, true, push);
+  checkNumberRange(balance.xpPerLevel, 'balance.xpPerLevel', 'xpPerLevel', 1, undefined, true, push);
+  checkNumberRange(balance.learnSkillTimeCostMinutes, 'balance.learnSkillTimeCostMinutes', 'learnSkillTimeCostMinutes', 0, undefined, true, push);
   if (balance.heatThreshold !== 100) {
     push('balance.heatThreshold', 'heatThreshold must be 100 for the vertical slice.');
   }
@@ -486,7 +489,16 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
     checkString(skill.id, `${path}.id`, 'Skill id', push);
     checkString(skill.name, `${path}.name`, 'Skill name', push);
     checkNumberRange(skill.maxRank, `${path}.maxRank`, 'Skill maxRank', 1, undefined, true, push);
-    checkNumberRange(skill.saleSuccessBonusPerRank, `${path}.saleSuccessBonusPerRank`, 'Skill saleSuccessBonusPerRank', 0, undefined, false, push);
+    checkNumberRange(skill.saleSuccessBonusPerRank, `${path}.saleSuccessBonusPerRank`, 'Skill saleSuccessBonusPerRank', 0, 1, false, push);
+    if (
+      isFiniteNumber(skill.saleSuccessBonusPerRank) &&
+      skill.saleSuccessBonusPerRank <= 0
+    ) {
+      push(
+        `${path}.saleSuccessBonusPerRank`,
+        'Skill saleSuccessBonusPerRank must be > 0.',
+      );
+    }
   }
 
   validateUniqueIds(channels, 'channels', 'channel', push);
@@ -535,10 +547,25 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
             }
             checkNumberRange(requirement.quantity, `${reqPath}.quantity`, 'Unlock item quantity', 1, undefined, true, push);
           } else if (requirement.type === 'skill') {
-            if (!nonEmptyString(requirement.skillId) || !skillsById.has(requirement.skillId)) {
+            const skillDef = nonEmptyString(requirement.skillId)
+              ? skillsById.get(requirement.skillId)
+              : undefined;
+            if (!skillDef) {
               push(`${reqPath}.skillId`, `Unlock requirement references unknown skill '${String(requirement.skillId ?? '')}'.`);
             }
-            checkNumberRange(requirement.rank, `${reqPath}.rank`, 'Unlock skill rank', 1, undefined, true, push);
+            const maxRank =
+              skillDef && isFiniteNumber(skillDef.maxRank) && skillDef.maxRank >= 1
+                ? skillDef.maxRank
+                : undefined;
+            checkNumberRange(
+              requirement.rank,
+              `${reqPath}.rank`,
+              'Unlock skill rank',
+              1,
+              maxRank,
+              true,
+              push,
+            );
           } else {
             push(reqPath, `Unlock requirement has unknown type '${String((requirement as { type?: string }).type)}'.`);
           }

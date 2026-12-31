@@ -7,6 +7,7 @@ export type ModalKind =
   | 'saveLoad'
   | 'pause'
   | 'cityMap'
+  | 'skills'
   | 'policeEncounter'
   | 'arrest';
 
