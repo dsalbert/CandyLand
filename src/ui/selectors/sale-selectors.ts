@@ -36,13 +36,53 @@ export interface SaleView {
   heat: number;
 }
 
+/** Owned candy item IDs in deterministic content order. */
+export function selectOwnedSaleCandyIds(
+  state: Pick<GameState, 'inventory'>,
+  content: ContentRegistry,
+): ItemId[] {
+  return content
+    .listItems()
+    .filter(
+      (item) =>
+        item.kind === 'candy' &&
+        getInventoryQuantity(state.inventory, item.id) > 0,
+    )
+    .map((item) => item.id);
+}
+
+/**
+ * Picks the sale screen's default candy: owned candy matching the NPC's
+ * preferred tags, then any other owned candy, then the configured initial
+ * candy definition as a fallback. Omitting `state` preserves the definition
+ * fallback used by legacy callers/tests.
+ */
 export function selectDefaultSaleCandyId(
   content: ContentRegistry,
+  state?: Pick<GameState, 'inventory'>,
+  npcId?: NpcId,
 ): ItemId | undefined {
   const initialCandy = content.balance.initial.candyId;
-  if (content.hasCandy(initialCandy)) return initialCandy;
-  const candy = content.listItems().find((item) => item.kind === 'candy');
-  return candy?.id;
+  const fallback = content.hasCandy(initialCandy)
+    ? initialCandy
+    : content.listItems().find((item) => item.kind === 'candy')?.id;
+  if (!state) return fallback;
+  const owned = selectOwnedSaleCandyIds(state, content);
+  if (owned.length === 0) return fallback;
+  if (npcId && content.hasNpc(npcId)) {
+    const preferredTags = new Set(
+      content.getNpc(npcId).preferences.candyTags ?? [],
+    );
+    if (preferredTags.size > 0) {
+      const matching = owned.find((candyId) =>
+        content
+          .getCandy(candyId)
+          .tags.some((tag) => preferredTags.has(tag)),
+      );
+      if (matching) return matching;
+    }
+  }
+  return owned[0] ?? fallback;
 }
 
 export function selectSaleView(
@@ -50,7 +90,9 @@ export function selectSaleView(
   content: ContentRegistry,
   input: SaleViewInput,
 ): SaleView {
-  const candyId = input.candyId ?? selectDefaultSaleCandyId(content);
+  const candyId =
+    input.candyId ??
+    selectDefaultSaleCandyId(content, state, input.npcId);
   if (!candyId || !content.hasCandy(candyId)) {
     throw new Error('No candy definition is available for the sale screen.');
   }

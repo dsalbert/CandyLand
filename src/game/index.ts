@@ -6,6 +6,8 @@ export * from './audio/AudioManager';
 export * from './input/InputMap';
 export * from './input/InputPrecedence';
 export * from './world/CollisionLayers';
+export * from './world/district-world';
+export * from './world/MapLoader';
 export * from './world/InteractionController';
 export * from './world/PlayerController';
 export * from './world/map-markers';

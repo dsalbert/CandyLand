@@ -1,7 +1,7 @@
 # CandyLand Vertical Slice — Manual QA Checklist
 
-- **Status:** Implementation complete (2026-12-31). Automated checks pass in the agent container; **manual browser execution is pending/skipped in the agent container because no browser binary is installed** — run this checklist on a host desktop with Chromium/Firefox (and Safari where available).
-- **Scope:** Acceptance criteria AC1–AC18 from `docs/architecture.md`
+- **Status:** Implementation complete (2026-12-31), including the `add-city-districts` second-district/City Map/schema v2 expansion. Automated checks pass in the agent container; **manual browser execution is pending/skipped in the agent container because no browser binary is installed** — run this checklist on a host desktop with Chromium/Firefox (and Safari where available). Docker-level checks are also skipped because the `docker` CLI is unavailable (static review only).
+- **Scope:** Acceptance criteria AC1–AC19 from `docs/architecture.md` (AC19 covers district travel/City Map/content-expansion migration)
 - **Target browsers:** Current desktop Chromium and Firefox (Safari where available), at `1280×720` and `1920×1080`
 - **Commands:**
   - `npm run dev` (dev server binds `0.0.0.0`; open the printed URL)
@@ -17,16 +17,16 @@ Default content uses `baseSaleSuccess = 0.65`, matching tag affinity bonus `+0.0
 | `candyland` | `0.1557` | Success (roll `< 0.70`) | Open `?seed=candyland` (or the DEV-only seed input) and select New Game |
 | `lucky` | `0.9662` | Rejection (roll `>= 0.70`) | Open `?seed=lucky` (or the DEV-only seed input) and select New Game |
 
-Additional defaults useful during QA: starting money `30`, starting candy `10`, sale unit price `7`, one-candy success risk `2` heat, rejection risk `1` heat, supplier unit cost `2`, charity `$1` per heat / `$5` per reputation with minimum `$5`, bribe cost `25`, bribe success chance `0.50`, bribe heat reduction `60`, heat labels `Low` (0–24), `Watch` (25–49), `High` (50–74), `Critical` (75–99), `Bust` (100).
+Additional defaults useful during QA: starting money `30`, starting candy `10`, Downtown district multipliers `1.0`/`1.0`/demand `0`, Downtown sale unit price `7`, one-candy success risk `2` heat, rejection risk `1` heat, supplier unit cost `2`, charity `$1` per heat / `$5` per reputation with minimum `$5`, bribe cost `25`, bribe success chance `0.50`, bribe heat reduction `60`, heat labels `Low` (0–24), `Watch` (25–49), `High` (50–74), `Critical` (75–99), `Bust` (100). Uptown (content version `1.1.0`) uses price/risk multipliers `1.25`/`1.2` and demand `+0.05`; Salted Caramel has base price `9`, risk `2`, tags `rich`/`sweet`; `uptown-supplier` sells it for `3`; Jules prefers `rich`/`sweet`; travel costs `30` minutes by default and consumes no RNG. Save schema is version `2`; valid version `1` saves migrate on load/import with Uptown unvisited and default Jules runtime state.
 
 ## Automated prerequisites
 
-- [x] `npm run test` passes (includes core/content/integration/UI selectors, dialogue controller, modal stack, input precedence/suppression, audio manager, localStorage/file-adapter mocks, and font/layout contract tests).
+- [x] `npm run test` passes (includes core/content/integration/UI selectors, dialogue controller, modal stack, input precedence/suppression, audio manager, localStorage/file-adapter mocks, font/layout contract, deterministic travel, two-district map validation, City Map selectors, world map/marker/collision helpers, and schema v1→v2 migration/load/import tests).
 - [x] `npm run typecheck` and `npm run typecheck:core` pass.
 - [x] `npm run lint` and `npm run check:boundaries` pass (including boundary violation fixtures failing as expected).
-- [x] `npm run build` passes.
-- [x] `npx openspec validate add-canvas-ui-and-saves --strict` passes.
-- [ ] Host/manual browser checks below (not executable inside the agent container; no browser binary).
+- [x] `npm run build` passes and `dist/assets/maps/` contains both `downtown.tmj` and `uptown.tmj` with relative references.
+- [x] `npx openspec validate add-city-districts --strict` passes (prior archived changes validated separately).
+- [ ] Host/manual browser checks below (not executable inside the agent container; no browser binary). Docker-level checks skipped (`docker` CLI unavailable; `Dockerfile`/`docker-compose.yml` unchanged and statically reviewed).
 
 ## Acceptance criteria checklist
 
@@ -96,9 +96,11 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 ### AC12 — Save and load
 
 - [ ] Save progress while playing; refresh the page; load the slot; confirm money, heat, reputation, inventory, position/facing, district, clock, flags, stats, and status restore.
+- [ ] Travel to `uptown`, save, refresh, and load; confirm the player restores in `uptown` at the saved position/facing with `districts.uptown.visited = true` and the clock restored.
 - [ ] Confirm deterministic continuation: load a save and perform a known action; compare with uninterrupted run evidence from automated tests.
 - [ ] Confirm saving is blocked in `policeEncounter` and `arrested`.
-- [ ] Cross midnight via a valid non-rest action while `playing` (e.g., sale/restock/donation/successful bribe) and confirm the `autosave` slot updates; confirm no autosave occurs in `policeEncounter` or `arrested`.
+- [ ] Cross midnight via a valid non-rest action while `playing` (e.g., sale/restock/donation/successful bribe or travel) and confirm the `autosave` slot updates; confirm no autosave occurs in `policeEncounter` or `arrested`.
+- [ ] Load/import a real schema version `1` save (content version `1.0.0`, only `downtown`/`mara` runtime entries); confirm it migrates to schema `2`, becomes `uptown` unvisited, adds default `jules` runtime state, preserves existing progress/RNG/saveId, and target-slot override still wins on import. Confirm corrupt/missing-runtime v2 saves and future versions are rejected without overwriting existing slots.
 - [ ] If two valid slots share the same `savedAt` (set via DevTools), confirm Continue prefers `slot-1` > `slot-2` > `slot-3` > `autosave` (automated evidence acceptable).
 - [ ] Hand-edit an exported save's player position out of bounds (or onto a solid tile), import it, and load; confirm fallback to district spawn with a notification.
 
@@ -141,6 +143,17 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 ### AC18 — Invalid content fails fast
 
 - [ ] Introduce a temporary invalid content reference/bad map marker in a test branch/build; start the game; confirm a readable startup error screen lists the issues and no playable session starts. Revert after verification.
+- [ ] Confirm the shipped `downtown.tmj` and `uptown.tmj` both validate at startup (no startup error screen) and that invalid `uptown.tmj` layers/tileset metadata/markers fail with readable `maps.uptown` issues (automated evidence acceptable).
+
+### AC19 — City Map travel and second district
+
+- [ ] Start a new game in Downtown; open Pause (`Esc`/`P`) and choose `City Map`; confirm `Downtown` is marked current/disabled and `Uptown` is visible with visited state and `30 min` travel time.
+- [ ] Press `Escape` in City Map; confirm only City Map closes back to Pause and state/time do not change.
+- [ ] Reopen City Map, select `Uptown`, confirm `Travel`; confirm `TRAVEL_TO_DISTRICT` advances clock by `30` minutes (day rollover if crossing midnight, with autosave when crossing into the next day), consumes no RNG, places the player at Uptown spawn `(96, 112)` facing down, closes City Map and Pause, renders the 24×14 Uptown map/entities, and updates the HUD district name to `Uptown`.
+- [ ] In Uptown, approach and interact with Jules, the Uptown Supplier, and the Uptown Charity; confirm prompts/dialogue/screens use `jules`, `uptown-supplier`, and `uptown-charity` without changing world-layer rules. After buying Salted Caramel from the Uptown Supplier, open Jules's sale screen and confirm the owned Salted Caramel is selected by default (with `Change Candy` available when multiple candies are owned), showing Uptown price/risk behavior (unit price `11`, success chance `75%` at heat 0, success risk `3`) and confirming the sale.
+- [ ] Reopen City Map in Uptown and confirm `Uptown` is current/disabled, `Downtown` can be selected, and traveling back restores Downtown spawn and keeps both `visited` flags true.
+- [ ] Confirm the current district row is disabled in City Map (same-district travel is unreachable through the UI and state/time/RNG/visited flags remain unchanged); confirm invalid unknown-district and blocked police-encounter/arrest travel leave state/time/RNG unchanged via automated evidence. For a UI-level travel rejection, confirm the City Map stays open and shows a readable inline error.
+- [ ] Confirm `City Map` adds no global hotkey: `P`/`I`/`Tab` precedence tests remain unchanged and `P`/`I`/`Tab` are ignored inside City Map.
 
 ## Cross-cutting checks
 
@@ -155,4 +168,5 @@ Additional defaults useful during QA: starting money `30`, starting candy `10`, 
 | Date | Browser/version | Viewport | Result | Notes/follow-ups |
 |---|---|---|---|---|
 | 2026-12-31 | Agent container (no browser binary) | — | Skipped (automated checks only) | Manual browser checklist cannot be executed inside the agent container per AGENTS.md. Host/manual QA remains pending; automated test/typecheck/lint/boundaries/build/OpenSpec validation passed. |
+| 2026-12-31 | Agent container (`add-city-districts`, no browser binary, no `docker` CLI) | — | Skipped (automated/static checks only) | Two-district map validation (both `.tmj` in `dist/assets/maps/`), deterministic travel/autosave/replay, schema v1→v2 migration/load/import, City Map selectors, world map/marker/collision helpers, and full automated suite passed. Live browser QA (City Map travel, Uptown interactions/rendering, nested-subpath both-map loading, browser migration, visual checks) and Docker-level verification remain pending/skipped for host operators. |
 | | | | | |

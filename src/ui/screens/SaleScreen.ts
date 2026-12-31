@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type { GameState } from '@core/state/GameState';
-import type { ChannelId, NpcId } from '@core/types/ids';
+import type { ChannelId, ItemId, NpcId } from '@core/types/ids';
 import { COLORS } from '../theme/colors';
 import { wrapText } from '../text';
 import { Button } from '../widgets/Button';
@@ -10,6 +10,7 @@ import { Panel } from '../widgets/Panel';
 import { QuantitySelector } from '../widgets/QuantitySelector';
 import {
   selectDefaultSaleCandyId,
+  selectOwnedSaleCandyIds,
   selectSaleView,
   type SaleView,
 } from '../selectors/sale-selectors';
@@ -21,7 +22,7 @@ export interface SaleScreenOptions {
   npcId: NpcId;
   content: ContentRegistry;
   getState: () => GameState;
-  onConfirm: (quantity: number) => Promise<string | undefined>;
+  onConfirm: (candyId: ItemId, quantity: number) => Promise<string | undefined>;
   onClose: () => void;
 }
 
@@ -29,9 +30,13 @@ export interface SaleScreenOptions {
 export class SaleScreen extends ScreenBase {
   private readonly options: SaleScreenOptions;
   private readonly quantitySelector: QuantitySelector;
+  private readonly detailsLabel: Label;
   private readonly previewLabel: Label;
   private readonly messageLabel: Label;
   private readonly confirmButton: Button;
+  private readonly changeCandyButton: Button;
+  private readonly ownedCandyIds: ItemId[];
+  private selectedCandyId: ItemId;
   private quantity: number;
   private submitting = false;
 
@@ -40,10 +45,16 @@ export class SaleScreen extends ScreenBase {
     this.setRequestClose(options.onClose);
     this.options = options;
     const state = options.getState();
-    const candyId = selectDefaultSaleCandyId(options.content);
+    this.ownedCandyIds = selectOwnedSaleCandyIds(state, options.content);
+    const candyId = selectDefaultSaleCandyId(
+      options.content,
+      state,
+      options.npcId,
+    );
     if (!candyId) {
       throw new Error('Sale screen requires a candy definition.');
     }
+    this.selectedCandyId = candyId;
     const initialView = selectSaleView(state, options.content, {
       channelId: options.channelId,
       npcId: options.npcId,
@@ -52,7 +63,6 @@ export class SaleScreen extends ScreenBase {
     });
     this.quantity = initialView.outOfStock ? 0 : 1;
     const candy = options.content.getCandy(candyId);
-    const candyName = candy.name;
 
     const x = 84;
     const y = 26;
@@ -72,13 +82,21 @@ export class SaleScreen extends ScreenBase {
       tint: COLORS.textDim,
       originX: 1,
     });
-    const details = new Label(
+    this.detailsLabel = new Label(
       scene,
       innerX,
       y + 42,
-      `Candy: ${candyName}    Owned: ${initialView.ownedQuantity}    Heat: ${state.heat}`,
+      `Candy: ${candy.name}    Owned: ${initialView.ownedQuantity}    Heat: ${state.heat}`,
       { tint: COLORS.text },
     );
+    this.changeCandyButton = new Button(scene, x + width - 140, y + 36, {
+      id: 'sale-change-candy',
+      label: 'Change Candy',
+      width: 124,
+      height: 20,
+      kind: 'default',
+      onClick: () => this.cycleCandy(),
+    });
     const quantityTag = new Label(scene, innerX, y + 76, 'Quantity:', {
       tint: COLORS.textMuted,
     });
@@ -110,7 +128,8 @@ export class SaleScreen extends ScreenBase {
       panel,
       title,
       hint,
-      details,
+      this.detailsLabel,
+      this.changeCandyButton,
       quantityTag,
       this.quantitySelector,
       this.previewLabel,
@@ -142,9 +161,11 @@ export class SaleScreen extends ScreenBase {
       { tint: COLORS.textDim },
     );
     this.addToRoot(this.confirmButton, cancel, controlsHint);
+    this.changeCandyButton.setEnabled(this.ownedCandyIds.length > 1);
     this.registerControl(this.quantitySelector, {
       initialFocus: !initialView.outOfStock,
     });
+    this.registerControl(this.changeCandyButton);
     this.registerControl(this.confirmButton);
     this.registerControl(cancel);
 
@@ -156,13 +177,44 @@ export class SaleScreen extends ScreenBase {
 
   private currentView(): SaleView {
     const state = this.options.getState();
-    const candyId = selectDefaultSaleCandyId(this.options.content);
     return selectSaleView(state, this.options.content, {
       channelId: this.options.channelId,
       npcId: this.options.npcId,
-      ...(candyId ? { candyId } : {}),
+      candyId: this.selectedCandyId,
       quantity: this.quantity,
     });
+  }
+
+  private cycleCandy(): void {
+    if (this.ownedCandyIds.length <= 1) return;
+    const currentIndex = this.ownedCandyIds.indexOf(this.selectedCandyId);
+    const nextIndex = (currentIndex + 1) % this.ownedCandyIds.length;
+    const nextId = this.ownedCandyIds[nextIndex];
+    if (!nextId) return;
+    this.selectedCandyId = nextId;
+    this.selectCandy(nextId);
+  }
+
+  private selectCandy(candyId: ItemId): void {
+    const state = this.options.getState();
+    const view = selectSaleView(state, this.options.content, {
+      channelId: this.options.channelId,
+      npcId: this.options.npcId,
+      candyId,
+      quantity: 1,
+    });
+    this.quantity = view.outOfStock ? 0 : 1;
+    this.quantitySelector.setRange(
+      view.outOfStock ? 0 : 1,
+      view.outOfStock ? 0 : view.maxQuantity,
+      this.quantity,
+    );
+    this.quantitySelector.setEnabled(!view.outOfStock);
+    this.detailsLabel.setText(
+      `Candy: ${view.candyName}    Owned: ${view.ownedQuantity}    Heat: ${state.heat}`,
+    );
+    this.messageLabel.setText('');
+    this.updatePreview();
   }
 
   private updatePreview(): void {
@@ -218,7 +270,7 @@ export class SaleScreen extends ScreenBase {
     }
     this.submitting = true;
     this.confirmButton.setEnabled(false);
-    const error = await this.options.onConfirm(view.quantity);
+    const error = await this.options.onConfirm(view.candyId, view.quantity);
     this.submitting = false;
     if (this.isDestroyed()) return;
     if (error) {

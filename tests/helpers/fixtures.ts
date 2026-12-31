@@ -8,12 +8,17 @@ import type {
   SaveSlotId,
 } from '@core/index';
 import {
+  CURRENT_SCHEMA_VERSION,
   createInitialState,
   createRngState,
   nextRandom,
   transition,
 } from '@core/index';
-import { createGameContentRegistry, gameContentDataset } from '@content/index';
+import {
+  CONTENT_VERSION,
+  createGameContentRegistry,
+  gameContentDataset,
+} from '@content/index';
 
 export function createTestRegistry(): ContentRegistry {
   return createGameContentRegistry();
@@ -95,8 +100,8 @@ export function makeEnvelope(
 ): SaveEnvelope {
   return {
     format: 'candyland-save',
-    schemaVersion: 1,
-    contentVersion: '1.0.0',
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    contentVersion: CONTENT_VERSION,
     saveId: 'save-test',
     slotId: 'slot-1' as SaveSlotId,
     savedAt: '2026-01-01T00:00:00.000Z',

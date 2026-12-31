@@ -3,6 +3,7 @@ import {
   GameSession,
   channelId,
   createInitialState,
+  districtId,
   interactionId,
   itemId,
   npcId,
@@ -75,6 +76,8 @@ describe('deterministic replay', () => {
         facing: 'left',
       },
       { type: 'SET_PLAYER_FACING', facing: 'right' },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('uptown') },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
       { type: 'REST_OR_ADVANCE_TIME' },
     ];
 
@@ -159,6 +162,8 @@ describe('save continuation determinism', () => {
         charityId: interactionId('city-charity'),
         amount: 5,
       },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('uptown') },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
       { type: 'REST_OR_ADVANCE_TIME' },
     ];
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CURRENT_SCHEMA_VERSION,
   GameSession,
   SaveStorageError,
   parseEnvelope,
@@ -111,7 +112,10 @@ describe('LocalStorageSaveStorage', () => {
     raw.data.set(localStorageSaveKey('slot-2'), '{bad json');
     raw.data.set(
       localStorageSaveKey('slot-3'),
-      JSON.stringify({ format: 'candyland-save', schemaVersion: 1 }),
+      JSON.stringify({
+        format: 'candyland-save',
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      }),
     );
 
     const slots = await storage.listSlots();
