@@ -1,4 +1,4 @@
-import type { ChannelId, InteractionId, ItemId, NpcId } from '@core/types/ids';
+import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId } from '@core/types/ids';
 import type { GameClock } from '@core/types/common';
 
 export interface GameStartedEvent {
@@ -122,6 +122,12 @@ export interface ChannelUnlockedEvent {
   channelId: ChannelId;
 }
 
+export interface DistrictTraveledEvent {
+  type: 'DistrictTraveled';
+  fromDistrictId: DistrictId;
+  toDistrictId: DistrictId;
+}
+
 export interface NotificationRaisedEvent {
   type: 'NotificationRaised';
   message: string;
@@ -146,6 +152,7 @@ export type GameEvent =
   | PlayerArrestedEvent
   | CharityDonatedEvent
   | ChannelUnlockedEvent
+  | DistrictTraveledEvent
   | NotificationRaisedEvent;
 
 export type GameEventType = GameEvent['type'];

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -5,6 +7,9 @@ import {
   SaveError,
   SaveManager,
   SaveStorageError,
+  channelId,
+  migrateV1ToV2,
+  npcId,
   parseEnvelope,
   serializeEnvelope,
   type ContentRegistry,
@@ -366,6 +371,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
         flags: { firstSaleCompleted: false, metSupplier: false },
       },
     }));
+    migrations.register(1, migrateV1ToV2);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const listed = await manager.listSlots();
     expect(listed[0]).toMatchObject({
@@ -376,10 +382,109 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(0);
-    expect(loaded.envelope.schemaVersion).toBe(1);
+    expect(loaded.envelope.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(loaded.envelope.contentVersion).toBe(content.version);
     expect(loaded.state).toEqual(state);
     expect(storage.getRaw('slot-1')).toBe(raw);
+  });
+
+  it('loads a real schema v1 save with content-aware backfill and leaves storage untouched', async () => {
+    const content = createTestRegistry();
+    const fixture = readFileSync(
+      resolve(process.cwd(), 'tests/fixtures/saves/v1-downtown.json'),
+      'utf8',
+    );
+    const storage = new InMemorySaveStorage({ initialRaw: { 'slot-1': fixture } });
+    const { manager } = createHarness({ content, storage });
+    const listed = await manager.listSlots();
+    expect(listed[0]).toMatchObject({
+      slotId: 'slot-1',
+      exists: true,
+      corrupt: false,
+      schemaVersion: 1,
+    });
+    const loaded = await manager.load('slot-1');
+    expect(loaded.migratedFromVersion).toBe(1);
+    expect(loaded.envelope.schemaVersion).toBe(2);
+    expect(loaded.envelope.saveId).toBe('save-legacy-v1');
+    expect(loaded.envelope.contentVersion).toBe('1.0.0');
+    expect(loaded.state.districts).toEqual({
+      downtown: { visited: true },
+      uptown: { visited: false },
+    });
+    expect(loaded.state.npcs[npcId('mara')]).toEqual({
+      relationship: 4,
+      interactions: 9,
+    });
+    expect(loaded.state.npcs[npcId('jules')]).toEqual({
+      relationship: 0,
+      interactions: 0,
+    });
+    expect(loaded.state.channels[channelId('street')]).toEqual({
+      unlocked: true,
+      salesCompleted: 3,
+    });
+    expect(loaded.state.money).toBe(42);
+    expect(loaded.state.heat).toBe(7);
+    expect(loaded.state.reputation).toBe(3);
+    expect(loaded.state.clock).toEqual({ day: 2, minutes: 600 });
+    expect(loaded.state.player).toMatchObject({
+      districtId: 'downtown',
+      x: 112,
+      y: 96,
+      facing: 'left',
+    });
+    expect(loaded.state.rng).toEqual({ s: 1266525823 });
+    expect(loaded.state.flags).toEqual({
+      firstSaleCompleted: true,
+      metSupplier: true,
+    });
+    expect(loaded.state.stats.salesCompleted).toBe(3);
+    expect(storage.getRaw('slot-1')).toBe(fixture);
+  });
+
+  it('passes the active content registry through migration context', async () => {
+    const content = createTestRegistry();
+    const state = createTestState('context-migration', content);
+    const v1 = {
+      ...makeEnvelope(state, { schemaVersion: 1 }),
+    };
+    const storage = new InMemorySaveStorage({
+      initialRaw: { 'slot-1': JSON.stringify(v1) },
+    });
+    const seen: Array<string | undefined> = [];
+    const migrations = new MigrationRegistry();
+    migrations.register(1, (envelope, context) => {
+      seen.push(context?.content.version);
+      return { ...envelope, schemaVersion: 2 };
+    });
+    const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
+    const loaded = await manager.load('slot-1');
+    expect(seen).toEqual([content.version]);
+    expect(loaded.envelope.schemaVersion).toBe(2);
+  });
+
+  it('rejects current-schema saves missing runtime entries or containing unknown districts', async () => {
+    const content = createTestRegistry();
+    const base = createTestState('missing-runtime', content);
+    const missing = mutateState(base, (draft) => {
+      delete (draft.districts as Record<string, unknown>).uptown;
+    });
+    const unknown = mutateState(base, (draft) => {
+      (draft.districts as Record<string, unknown>).ghost = { visited: false };
+    });
+    const storage = new InMemorySaveStorage({
+      initialRaw: {
+        'slot-1': serializeEnvelope(makeEnvelope(missing)),
+        'slot-2': serializeEnvelope(makeEnvelope(unknown)),
+      },
+    });
+    const { manager } = createHarness({ content, storage });
+    await expect(manager.load('slot-1')).rejects.toMatchObject({
+      code: 'invalid-state',
+    });
+    await expect(manager.load('slot-1')).rejects.toThrow(/Missing runtime state.*uptown/);
+    await expect(manager.load('slot-2')).rejects.toThrow(/unknown district 'ghost'/);
   });
 
   it('rejects unsupported newer versions without modifying stored data', async () => {

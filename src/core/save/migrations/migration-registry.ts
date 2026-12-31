@@ -1,8 +1,85 @@
+import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type { RawSaveEnvelope } from '@core/save/serialization';
 import { CURRENT_SCHEMA_VERSION } from '@core/state/SaveEnvelope';
 import { SaveError } from '@core/save/errors';
 
-export type EnvelopeMigration = (envelope: RawSaveEnvelope) => RawSaveEnvelope;
+export interface MigrationContext {
+  content: ContentRegistry;
+}
+
+export type EnvelopeMigration = (
+  envelope: RawSaveEnvelope,
+  context?: MigrationContext,
+) => RawSaveEnvelope;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function cloneRecordMap(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? { ...value } : undefined;
+}
+
+/**
+ * Schema 1 -> 2: backfill runtime entries introduced by content expansion
+ * using the active content registry while preserving existing entries,
+ * progress, RNG, and untouched envelope metadata. Unknown entries are kept so
+ * post-migration validation can still reject them.
+ */
+export function migrateV1ToV2(
+  envelope: RawSaveEnvelope,
+  context?: MigrationContext,
+): RawSaveEnvelope {
+  if (!context?.content) {
+    throw new SaveError(
+      'migration-missing',
+      'Schema migration 1 -> 2 requires an active content registry.',
+    );
+  }
+  const content = context.content;
+  const state = isRecord(envelope.state) ? { ...envelope.state } : envelope.state;
+
+  if (isRecord(state)) {
+    const districts = cloneRecordMap(state.districts);
+    if (districts) {
+      for (const district of content.listDistricts()) {
+        if (!Object.prototype.hasOwnProperty.call(districts, district.id)) {
+          districts[district.id] = { visited: false };
+        }
+      }
+      state.districts = districts;
+    }
+
+    const npcs = cloneRecordMap(state.npcs);
+    if (npcs) {
+      for (const npc of content.listNpcs()) {
+        if (!Object.prototype.hasOwnProperty.call(npcs, npc.id)) {
+          npcs[npc.id] = { relationship: 0, interactions: 0 };
+        }
+      }
+      state.npcs = npcs;
+    }
+
+    const channels = cloneRecordMap(state.channels);
+    if (channels) {
+      for (const channel of content.listChannels()) {
+        if (!Object.prototype.hasOwnProperty.call(channels, channel.id)) {
+          channels[channel.id] = {
+            unlocked: channel.unlockedByDefault,
+            salesCompleted: 0,
+          };
+        }
+      }
+      state.channels = channels;
+    }
+  }
+
+  return {
+    ...envelope,
+    schemaVersion: 2,
+    state,
+  };
+}
 
 export class MigrationRegistry {
   private readonly migrations = new Map<number, EnvelopeMigration>();
@@ -22,7 +99,10 @@ export class MigrationRegistry {
     return this.migrations.has(fromVersion);
   }
 
-  migrate<TEnvelope extends RawSaveEnvelope>(envelope: TEnvelope): TEnvelope {
+  migrate<TEnvelope extends RawSaveEnvelope>(
+    envelope: TEnvelope,
+    context?: MigrationContext,
+  ): TEnvelope {
     let current: RawSaveEnvelope = cloneRawEnvelope<RawSaveEnvelope>(envelope);
     if (!Number.isInteger(current.schemaVersion) || current.schemaVersion < 0) {
       throw new SaveError(
@@ -45,7 +125,7 @@ export class MigrationRegistry {
           `No migration registered from schema version ${fromVersion} to ${fromVersion + 1}.`,
         );
       }
-      const migrated = migration(cloneRawEnvelope(current));
+      const migrated = migration(cloneRawEnvelope(current), context);
       if (!migrated || migrated.schemaVersion !== fromVersion + 1) {
         throw new SaveError(
           'invalid-save',
@@ -63,4 +143,10 @@ function cloneRawEnvelope<TEnvelope extends RawSaveEnvelope>(envelope: TEnvelope
   return JSON.parse(JSON.stringify(envelope)) as TEnvelope;
 }
 
-export const defaultMigrationRegistry = new MigrationRegistry();
+export function createDefaultMigrationRegistry(): MigrationRegistry {
+  const registry = new MigrationRegistry();
+  registry.register(1, migrateV1ToV2);
+  return registry;
+}
+
+export const defaultMigrationRegistry = createDefaultMigrationRegistry();

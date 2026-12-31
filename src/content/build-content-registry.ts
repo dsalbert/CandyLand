@@ -3,7 +3,7 @@ import { gameContentDataset } from './dataset';
 
 export { gameContentDataset };
 export { CONTENT_VERSION } from './content-version';
-export { downtownMapContract } from './dataset';
+export { downtownMapContract, uptownMapContract } from './dataset';
 
 /**
  * Builds a validated registry from the shipped dataset. Kept lazy (never

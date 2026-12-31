@@ -9,6 +9,7 @@ export interface PauseMenuScreenOptions {
   canSave: boolean;
   muted: boolean;
   onResume: () => void;
+  onCityMap: () => void;
   onSaveGame: () => void;
   onLoadGame: () => void;
   onToggleMute: () => boolean;
@@ -47,20 +48,26 @@ export class PauseMenuScreen extends ScreenBase {
       kind: 'primary',
       onClick: options.onResume,
     });
-    const save = new Button(scene, buttonX, y + 76, {
+    const cityMap = new Button(scene, buttonX, y + 76, {
+      id: 'pause-city-map',
+      label: 'City Map',
+      width: buttonWidth,
+      onClick: options.onCityMap,
+    });
+    const save = new Button(scene, buttonX, y + 106, {
       id: 'pause-save',
       label: 'Save Game',
       width: buttonWidth,
       enabled: options.canSave,
       onClick: options.onSaveGame,
     });
-    const load = new Button(scene, buttonX, y + 106, {
+    const load = new Button(scene, buttonX, y + 136, {
       id: 'pause-load',
       label: 'Load Game',
       width: buttonWidth,
       onClick: options.onLoadGame,
     });
-    this.muteButton = new Button(scene, buttonX, y + 136, {
+    this.muteButton = new Button(scene, buttonX, y + 166, {
       id: 'pause-mute',
       label: options.muted ? 'Sound: Off (Mute)' : 'Sound: On',
       width: buttonWidth,
@@ -69,7 +76,7 @@ export class PauseMenuScreen extends ScreenBase {
         this.muteButton.setLabel(muted ? 'Sound: Off (Mute)' : 'Sound: On');
       },
     });
-    const titleButton = new Button(scene, buttonX, y + 166, {
+    const titleButton = new Button(scene, buttonX, y + 196, {
       id: 'pause-title',
       label: 'Return to Title',
       width: buttonWidth,
@@ -85,6 +92,7 @@ export class PauseMenuScreen extends ScreenBase {
     );
     this.addToRoot(
       resume,
+      cityMap,
       save,
       load,
       this.muteButton,
@@ -92,6 +100,7 @@ export class PauseMenuScreen extends ScreenBase {
       hint,
     );
     this.registerControl(resume, { initialFocus: true });
+    this.registerControl(cityMap);
     if (options.canSave) this.registerControl(save);
     this.registerControl(load);
     this.registerControl(this.muteButton);

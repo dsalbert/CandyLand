@@ -141,6 +141,7 @@ export interface BalanceConfig {
   charityTimeCostMinutes: number;
   bribeTimeCostMinutes: number;
   restTimeCostMinutes: number;
+  travelTimeCostMinutes: number;
   heatThreshold: number;
   maxReputation: number;
   maxInventoryPerItem: number;

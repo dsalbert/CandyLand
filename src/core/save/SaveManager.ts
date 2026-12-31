@@ -224,7 +224,9 @@ export class SaveManager {
     }
     let migrated: SaveEnvelope;
     try {
-      const migratedRaw = this.migrations.migrate(parsedRaw);
+      const migratedRaw = this.migrations.migrate(parsedRaw, {
+        content: this.content,
+      });
       const issues = validateEnvelopeShape(migratedRaw);
       if (issues.length > 0) {
         throw new SaveError(
@@ -272,7 +274,9 @@ export class SaveManager {
     const originalVersion = storedRaw.schemaVersion;
     let migratedRaw: RawSaveEnvelope;
     try {
-      migratedRaw = this.migrations.migrate(storedRaw);
+      migratedRaw = this.migrations.migrate(storedRaw, {
+        content: this.content,
+      });
     } catch (error) {
       if (error instanceof SaveError) throw error;
       const message = error instanceof Error ? error.message : String(error);

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_SCHEMA_VERSION,
   channelId,
   dialogueNodeId,
   dialogueTreeId,
+  districtId,
   interactionId,
   itemId,
   npcId,
@@ -30,12 +32,19 @@ import {
 } from '@ui/index';
 import { selectClockView } from '@ui/selectors/clock-selectors';
 import {
+  canTravelFromCityMap,
+  formatTravelTime,
+  selectCityMapView,
+  selectInitialCityMapIndex,
+} from '@ui/selectors/city-map-selectors';
+import {
   selectInventoryView,
   selectSupplierView,
 } from '@ui/selectors/inventory-selectors';
 import {
   selectSaleView,
   selectDefaultSaleCandyId,
+  selectOwnedSaleCandyIds,
 } from '@ui/selectors/sale-selectors';
 import {
   selectHudStatus,
@@ -114,6 +123,106 @@ describe('clock, heat, and HUD selectors', () => {
   });
 });
 
+describe('city map selectors', () => {
+  it('lists districts in content order with current, visited, availability, and travel time', () => {
+    const content = createTestRegistry();
+    const base = createTestState('city-map', content);
+    expect(formatTravelTime(30)).toBe('30 min');
+    const view = selectCityMapView(base, content);
+    expect(view).toMatchObject({
+      currentDistrictId: 'downtown',
+      currentDistrictName: 'Downtown',
+      travelTimeMinutes: 30,
+      travelTimeText: '30 min',
+    });
+    expect(view.districts).toEqual([
+      {
+        id: 'downtown',
+        name: 'Downtown',
+        isCurrent: true,
+        visited: true,
+        canTravel: false,
+        travelTimeMinutes: 30,
+        travelTimeText: '30 min',
+      },
+      {
+        id: 'uptown',
+        name: 'Uptown',
+        isCurrent: false,
+        visited: false,
+        canTravel: true,
+        travelTimeMinutes: 30,
+        travelTimeText: '30 min',
+      },
+    ]);
+
+    const inUptown = mutateState(base, (draft) => {
+      draft.player.districtId = districtId('uptown');
+      draft.districts[districtId('uptown')] = { visited: true };
+    });
+    const uptownView = selectCityMapView(inUptown, content);
+    expect(uptownView.currentDistrictName).toBe('Uptown');
+    expect(uptownView.districts[0]).toMatchObject({
+      isCurrent: false,
+      visited: true,
+      canTravel: true,
+    });
+    expect(uptownView.districts[1]).toMatchObject({
+      isCurrent: true,
+      visited: true,
+      canTravel: false,
+    });
+
+    // Initial City Map selection skips the disabled current district so the
+    // Travel action is immediately enabled when a destination exists.
+    const downtownInitial = selectInitialCityMapIndex(view);
+    expect(downtownInitial).toBe(1);
+    expect(view.districts[downtownInitial]).toMatchObject({
+      id: 'uptown',
+      canTravel: true,
+    });
+    expect(canTravelFromCityMap(view, downtownInitial)).toBe(true);
+    expect(canTravelFromCityMap(view, 0)).toBe(false);
+
+    const uptownInitial = selectInitialCityMapIndex(uptownView);
+    expect(uptownInitial).toBe(0);
+    expect(uptownView.districts[uptownInitial]).toMatchObject({
+      id: 'downtown',
+      canTravel: true,
+    });
+    expect(canTravelFromCityMap(uptownView, uptownInitial)).toBe(true);
+    expect(canTravelFromCityMap(uptownView, 1)).toBe(false);
+  });
+
+  it('ignores unrelated state and updates HUD district/visited after travel', () => {
+    const content = createTestRegistry();
+    const base = createTestState('city-map-stable', content);
+    const changed = mutateState(base, (draft) => {
+      draft.money = 999;
+      draft.heat = 40;
+      draft.reputation = 12;
+      draft.clock = { day: 5, minutes: 100 };
+      draft.inventory = {};
+      draft.player.x = 1;
+      draft.player.y = 2;
+      draft.player.facing = 'right';
+      draft.stats.salesCompleted = 9;
+    });
+    expect(selectCityMapView(changed, content)).toEqual(
+      selectCityMapView(base, content),
+    );
+
+    const traveled = mutateState(base, (draft) => {
+      draft.player.districtId = districtId('uptown');
+      draft.districts[districtId('uptown')] = { visited: true };
+    });
+    expect(selectHudStatus(traveled, content).districtName).toBe('Uptown');
+    const cityMap = selectCityMapView(traveled, content);
+    expect(cityMap.currentDistrictName).toBe('Uptown');
+    expect(cityMap.districts[1]?.visited).toBe(true);
+  });
+});
+
 describe('inventory, supplier, and sale selectors', () => {
   it('lists owned items and produces an empty state', () => {
     const content = createTestRegistry();
@@ -186,6 +295,74 @@ describe('inventory, supplier, and sale selectors', () => {
 
     const zero = selectSupplierView(state, supplier, 'Sour Strawberry', 30, 0);
     expect(zero.valid).toBe(false);
+  });
+
+  it('selects owned candies by NPC preference and falls back safely', () => {
+    const content = createTestRegistry();
+    const saltedCaramel = itemId('salted-caramel');
+    const jules = npcId('jules');
+    const initial = createTestState('sale-default', content);
+    expect(selectDefaultSaleCandyId(content)).toBe(candy);
+    expect(selectDefaultSaleCandyId(content, initial, jules)).toBe(candy);
+    expect(selectOwnedSaleCandyIds(initial, content)).toEqual([candy]);
+
+    const bothOwned = mutateState(initial, (draft) => {
+      draft.inventory[saltedCaramel] = 2;
+    });
+    expect(selectOwnedSaleCandyIds(bothOwned, content)).toEqual([
+      candy,
+      saltedCaramel,
+    ]);
+    expect(selectDefaultSaleCandyId(content, bothOwned, jules)).toBe(
+      saltedCaramel,
+    );
+    expect(selectDefaultSaleCandyId(content, bothOwned, mara)).toBe(candy);
+
+    const onlySalted = mutateState(initial, (draft) => {
+      draft.inventory = { [saltedCaramel]: 1 };
+    });
+    expect(selectDefaultSaleCandyId(content, onlySalted, jules)).toBe(
+      saltedCaramel,
+    );
+    expect(selectDefaultSaleCandyId(content, onlySalted, mara)).toBe(
+      saltedCaramel,
+    );
+
+    const empty = mutateState(initial, (draft) => {
+      draft.inventory = {};
+    });
+    expect(selectOwnedSaleCandyIds(empty, content)).toEqual([]);
+    expect(selectDefaultSaleCandyId(content, empty, jules)).toBe(candy);
+  });
+
+  it('previews Uptown Salted Caramel through default selection without an explicit candyId', () => {
+    const content = createTestRegistry();
+    const saltedCaramel = itemId('salted-caramel');
+    const jules = npcId('jules');
+    const state = mutateState(createTestState('uptown-ui-preview', content), (draft) => {
+      draft.player.districtId = districtId('uptown');
+      draft.inventory[saltedCaramel] = 1;
+    });
+    const view = selectSaleView(state, content, {
+      channelId: street,
+      npcId: jules,
+      quantity: 1,
+    });
+    expect(view).toMatchObject({
+      candyId: saltedCaramel,
+      candyName: 'Salted Caramel',
+      ownedQuantity: 1,
+      quantity: 1,
+      outOfStock: false,
+      confirmAvailable: true,
+      preview: {
+        unitPrice: 11,
+        totalProceeds: 11,
+        successPercent: 75,
+        successRiskAdded: 3,
+        rejectedRiskAdded: 2,
+      },
+    });
   });
 
   it('previews integer sale price, success, risk, heat, and out-of-stock', () => {
@@ -376,7 +553,7 @@ describe('save selectors', () => {
       exists: true,
       corrupt: false,
       savedAt: envelope.savedAt,
-      schemaVersion: 1,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       ...(index === 0 ? { summary: { day: 2, money: 37, heat: 4, districtName: 'Downtown' } } : {}),
     }));
     expect(selectContinueCandidate(slots)?.slotId).toBe('slot-1');
@@ -526,26 +703,24 @@ describe('DialogueController and view selector', () => {
 
   it('advances linear nodes and executes terminal node actions after advance', () => {
     const dataset: ContentDataset = cloneDataset();
-    dataset.dialogueTrees = [
-      {
-        id: dialogueTreeId('linear-dialogue'),
-        startNodeId: dialogueNodeId('line-1'),
-        nodes: {
-          [dialogueNodeId('line-1')]: {
-            id: dialogueNodeId('line-1'),
-            speaker: 'player',
-            text: 'First line.',
-            nextNodeId: dialogueNodeId('line-2'),
-          },
-          [dialogueNodeId('line-2')]: {
-            id: dialogueNodeId('line-2'),
-            speaker: mara,
-            text: 'Last line.',
-            action: { type: 'OPEN_SUPPLIER', supplierId },
-          },
+    dataset.dialogueTrees.push({
+      id: dialogueTreeId('linear-dialogue'),
+      startNodeId: dialogueNodeId('line-1'),
+      nodes: {
+        [dialogueNodeId('line-1')]: {
+          id: dialogueNodeId('line-1'),
+          speaker: 'player',
+          text: 'First line.',
+          nextNodeId: dialogueNodeId('line-2'),
+        },
+        [dialogueNodeId('line-2')]: {
+          id: dialogueNodeId('line-2'),
+          speaker: mara,
+          text: 'Last line.',
+          action: { type: 'OPEN_SUPPLIER', supplierId },
         },
       },
-    ];
+    });
     dataset.npcs[0]!.dialogueTreeId = dialogueTreeId('linear-dialogue');
     const content = new ContentRegistry(dataset);
     const controller = new DialogueController(content);
@@ -600,9 +775,15 @@ describe('ModalStack, ToastQueue, and text helpers', () => {
     expect(stack.isEmpty()).toBe(true);
     stack.push({ id: 'inventory', kind: 'inventory', dismissible: true }, 'world-focus');
     stack.push({ id: 'pause', kind: 'pause', dismissible: true }, 'inventory-close');
-    expect(stack.size()).toBe(2);
-    expect(stack.top()?.kind).toBe('pause');
+    stack.push({ id: 'city-map', kind: 'cityMap', dismissible: true }, 'pause-city-map');
+    expect(stack.size()).toBe(3);
+    expect(stack.top()?.kind).toBe('cityMap');
     expect(stack.hasKind('inventory')).toBe(true);
+    expect(stack.pop()).toMatchObject({
+      entry: { id: 'city-map', kind: 'cityMap' },
+      previousFocusToken: 'pause-city-map',
+    });
+    expect(stack.top()?.kind).toBe('pause');
 
     const replaced = stack.replaceTop({
       id: 'save',

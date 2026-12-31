@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { queueWorldMap } from '../world/MapLoader';
+import { getGameContext } from '../gameContext';
+import { queueDistrictMaps } from '../world/MapLoader';
 import {
   BITMAP_FONT_IMAGE_URL,
   BITMAP_FONT_KEY,
@@ -34,6 +35,7 @@ export class PreloadScene extends Phaser.Scene {
       BITMAP_FONT_IMAGE_URL,
       BITMAP_FONT_URL,
     );
-    queueWorldMap(this);
+    const { content } = getGameContext(this.registry);
+    queueDistrictMaps(this, content.listDistricts());
   }
 }

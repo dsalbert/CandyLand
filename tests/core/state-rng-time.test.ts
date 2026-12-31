@@ -4,6 +4,7 @@ import {
   channelId,
   createInitialState,
   createRngState,
+  districtId,
   formatGameClock,
   gameIdFromSeed,
   getActionTimeCostMinutes,
@@ -50,7 +51,10 @@ describe('initial state and invariants', () => {
       bribesAttempted: 0,
     });
     expect(state.districts[state.player.districtId]).toEqual({ visited: true });
+    expect(state.districts[districtId('downtown')]).toEqual({ visited: true });
+    expect(state.districts[districtId('uptown')]).toEqual({ visited: false });
     expect(state.npcs[npcId('mara')]).toEqual({ relationship: 0, interactions: 0 });
+    expect(state.npcs[npcId('jules')]).toEqual({ relationship: 0, interactions: 0 });
     expect(state.channels[channelId('street')]).toEqual({
       unlocked: true,
       salesCompleted: 0,
@@ -169,6 +173,8 @@ describe('seeded RNG', () => {
       { type: 'DONATE_CHARITY', charityId: interactionId('city-charity'), amount: 1 },
       { type: 'OFFER_BRIBE' },
       { type: 'ACCEPT_ARREST' },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
+      { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('ghost-district') },
       { type: 'RESOLVE_POLICE_ENCOUNTER' } as unknown as Command,
     ];
 
@@ -238,6 +244,7 @@ describe('action-based time', () => {
     expect(getActionTimeCostMinutes('DONATE_CHARITY', balance)).toBe(5);
     expect(getActionTimeCostMinutes('OFFER_BRIBE', balance)).toBe(5);
     expect(getActionTimeCostMinutes('REST_OR_ADVANCE_TIME', balance)).toBe(60);
+    expect(getActionTimeCostMinutes('TRAVEL_TO_DISTRICT', balance)).toBe(30);
   });
 
   it('applies rest rollover and leaves time unchanged for frame sync', () => {

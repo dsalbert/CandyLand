@@ -1,18 +1,15 @@
 import Phaser from 'phaser';
 import type { ContentRegistry } from '@core/content/ContentRegistry';
-import { interactionId, npcId } from '@core/types/ids';
+import type { GameState } from '@core/state/GameState';
+import type { DistrictId } from '@core/types/ids';
 import { GameStore } from '../GameStore';
 import { PhaserEventBridge } from '../PhaserEventBridge';
 import { getGameContext } from '../gameContext';
 import type { InputMap } from '../input/InputMap';
 import type { WorldInputState } from '../WorldInputState';
-import { CollisionLayers } from '../world/CollisionLayers';
-import {
-  InteractionController,
-  type InteractionTarget,
-} from '../world/InteractionController';
-import { createWorldMap, WORLD_MAP_KEY } from '../world/MapLoader';
-import { extractWorldMarkers } from '../world/map-markers';
+import { buildDistrictWorld } from '../world/district-world';
+import { InteractionController } from '../world/InteractionController';
+import { createWorldMap, type LoadedWorldMap } from '../world/MapLoader';
 import { PlayerController } from '../world/PlayerController';
 import {
   CHARITY_TEXTURE_KEY,
@@ -29,9 +26,12 @@ export class WorldScene extends Phaser.Scene {
   private bridge!: PhaserEventBridge;
   private inputMap!: InputMap;
   private worldInput!: WorldInputState;
-  private playerController!: PlayerController;
-  private interactionController!: InteractionController;
-  private playerSprite!: Phaser.GameObjects.Image;
+  private playerController: PlayerController | undefined;
+  private interactionController: InteractionController | undefined;
+  private playerSprite: Phaser.GameObjects.Image | undefined;
+  private loadedMap: LoadedWorldMap | undefined;
+  private entitySprites: Phaser.GameObjects.Image[] = [];
+  private activeDistrictId: DistrictId | undefined;
   private syncAccumulatorMs = 0;
   private unsubscribeBridge: (() => void) | undefined;
   private unsubscribeWorldInput: (() => void) | undefined;
@@ -47,27 +47,81 @@ export class WorldScene extends Phaser.Scene {
     this.content = context.content;
     this.inputMap = context.inputMap;
     this.worldInput = context.worldInput;
-    const state = this.store.getState();
-    const district = this.content.getDistrict(state.player.districtId);
-    const mapContract = this.content.getMap(district.tilemapKey);
-    if (!mapContract) {
-      throw new Error(
-        `District '${district.id}' map '${district.tilemapKey}' is not validated.`,
-      );
-    }
-
-    createWorldMap(this, WORLD_MAP_KEY);
-    const collisions = CollisionLayers.fromMap(mapContract);
-    const markers = extractWorldMarkers(mapContract);
-    if (markers.spawn.contentId !== district.id) {
-      throw new Error(
-        `Spawn marker '${markers.spawn.contentId}' does not match district '${district.id}'.`,
-      );
-    }
 
     this.bridge = new PhaserEventBridge(this.events);
     this.unsubscribeBridge = this.bridge.connectStore(this.store);
     this.bridge.setInputBlocked(this.worldInput.isBlocked());
+    this.cameras.main.setZoom(2);
+
+    this.loadDistrict(this.store.getState());
+
+    this.events.on('resume', this.handleResume, this);
+    this.events.once('shutdown', this.handleShutdown);
+
+    this.scene.launch('UIScene');
+  }
+
+  private readonly handleResume = (): void => {
+    this.syncFromState();
+  };
+
+  /**
+   * Scene shutdown is owned by Phaser for cameras/display objects/listeners,
+   * so only flush simulation transforms and detach subscriptions/references.
+   */
+  private readonly handleShutdown = (): void => {
+    try {
+      this.events.off('resume', this.handleResume, this);
+      if (this.store?.hasActiveSession()) {
+        this.store.flushPlayerTransform();
+      }
+    } finally {
+      this.unsubscribeWorldInput?.();
+      this.unsubscribeWorldInput = undefined;
+      this.unsubscribeBridge?.();
+      this.unsubscribeBridge = undefined;
+      this.playerController = undefined;
+      this.interactionController = undefined;
+      this.playerSprite = undefined;
+      this.loadedMap = undefined;
+      this.entitySprites = [];
+      this.activeDistrictId = undefined;
+      this.lastPromptText = '';
+    }
+  };
+
+  /** Map-switch cleanup while the scene is still live. */
+  private disposeDistrict(): void {
+    this.unsubscribeWorldInput?.();
+    this.unsubscribeWorldInput = undefined;
+    try {
+      this.cameras.main?.stopFollow();
+      for (const sprite of this.entitySprites) {
+        sprite.destroy();
+      }
+      this.playerSprite?.destroy();
+      this.loadedMap?.map.destroy();
+    } finally {
+      this.entitySprites = [];
+      this.playerSprite = undefined;
+      this.loadedMap = undefined;
+      this.playerController = undefined;
+      this.interactionController = undefined;
+      this.activeDistrictId = undefined;
+      if (this.lastPromptText !== '' && this.bridge) {
+        this.lastPromptText = '';
+        this.bridge.emitPromptChanged('');
+      }
+    }
+  }
+
+  private loadDistrict(state: GameState): void {
+    this.disposeDistrict();
+    const world = buildDistrictWorld(this.content, state.player.districtId);
+    const district = world.district;
+    this.activeDistrictId = district.id;
+
+    this.loadedMap = createWorldMap(this, district.tilemapKey);
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, district.bounds.widthPx, district.bounds.heightPx);
@@ -78,65 +132,36 @@ export class WorldScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setFlipX(state.player.facing === 'left')
       .setDepth(state.player.y);
+    this.entitySprites = [];
 
-    const targets: InteractionTarget[] = [];
-    for (const marker of markers.npcs) {
-      const npc = this.content.getNpc(npcId(marker.contentId));
-      const textureKey = this.textures.exists(npc.spriteKey)
-        ? npc.spriteKey
-        : NPC_FALLBACK_TEXTURE_KEY;
-      this.add
-        .image(marker.x, marker.y, textureKey)
+    for (const entity of world.entities) {
+      let textureKey: string;
+      if (entity.kind === 'npc') {
+        textureKey =
+          entity.spriteKey && this.textures.exists(entity.spriteKey)
+            ? entity.spriteKey
+            : NPC_FALLBACK_TEXTURE_KEY;
+      } else if (entity.kind === 'supplier') {
+        textureKey = SUPPLIER_TEXTURE_KEY;
+      } else {
+        textureKey = CHARITY_TEXTURE_KEY;
+      }
+      const sprite = this.add
+        .image(entity.x, entity.y, textureKey)
         .setOrigin(0.5, 1)
-        .setDepth(marker.y);
-      targets.push({
-        id: npc.id,
-        type: 'npc',
-        x: marker.x,
-        y: marker.y,
-        prompt: `E: Talk to ${npc.name}`,
-      });
-    }
-    for (const marker of markers.suppliers) {
-      const supplier = this.content.getSupplier(
-        interactionId(marker.contentId),
-      );
-      this.add
-        .image(marker.x, marker.y, SUPPLIER_TEXTURE_KEY)
-        .setOrigin(0.5, 1)
-        .setDepth(marker.y);
-      targets.push({
-        id: supplier.id,
-        type: 'supplier',
-        x: marker.x,
-        y: marker.y,
-        prompt: `E: Restock from ${supplier.name}`,
-      });
-    }
-    for (const marker of markers.charities) {
-      const charity = this.content.getCharity(interactionId(marker.contentId));
-      this.add
-        .image(marker.x, marker.y, CHARITY_TEXTURE_KEY)
-        .setOrigin(0.5, 1)
-        .setDepth(marker.y);
-      targets.push({
-        id: charity.id,
-        type: 'charity',
-        x: marker.x,
-        y: marker.y,
-        prompt: `E: Donate to ${charity.name}`,
-      });
+        .setDepth(entity.y);
+      this.entitySprites.push(sprite);
     }
 
     this.playerController = new PlayerController({
       x: state.player.x,
       y: state.player.y,
       facing: state.player.facing,
-      isWalkable: (x, y) => collisions.isWalkable(x, y),
+      isWalkable: (x, y) => world.collisions.isWalkable(x, y),
     });
 
     this.interactionController = new InteractionController({
-      targets,
+      targets: world.targets,
       defaultRadius: district.interactionRadiusPx,
       beforeActivate: () => {
         this.store.flushPlayerTransform();
@@ -145,26 +170,19 @@ export class WorldScene extends Phaser.Scene {
     });
     this.interactionController.setBlocked(this.worldInput.isBlocked());
     this.unsubscribeWorldInput = this.worldInput.subscribe((blocked) => {
-      this.interactionController.setBlocked(blocked);
-      this.bridge.setInputBlocked(blocked);
+      this.interactionController?.setBlocked(blocked);
+      this.bridge?.setInputBlocked(blocked);
       if (blocked && this.lastPromptText !== '') {
         this.lastPromptText = '';
-        this.bridge.emitPromptChanged('');
+        this.bridge?.emitPromptChanged('');
       }
     });
+    this.bridge.setInputBlocked(this.worldInput.isBlocked());
 
     camera.centerOn(this.playerSprite.x, this.playerSprite.y);
     camera.startFollow(this.playerSprite, true, 0.15, 0.15);
-
-    this.events.once('shutdown', () => {
-      this.store.flushPlayerTransform();
-      this.unsubscribeBridge?.();
-      this.unsubscribeWorldInput?.();
-      this.unsubscribeBridge = undefined;
-      this.unsubscribeWorldInput = undefined;
-    });
-
-    this.scene.launch('UIScene');
+    this.syncAccumulatorMs = 0;
+    this.syncFromState();
   }
 
   /** Called by UIScene when a world Interact key is routed to world context. */
@@ -180,10 +198,19 @@ export class WorldScene extends Phaser.Scene {
     return activation !== null;
   }
 
-  /** Re-synchronizes the transient world view after loading or starting a session. */
+  /** Re-synchronizes the active district view after new/load/travel. */
   syncFromState(): void {
-    if (!this.playerController || !this.playerSprite) return;
+    if (!this.store || !this.content) return;
     const state = this.store.getState();
+    if (
+      this.activeDistrictId !== state.player.districtId ||
+      !this.playerController ||
+      !this.playerSprite ||
+      !this.interactionController
+    ) {
+      this.loadDistrict(state);
+      return;
+    }
     const player = state.player;
     this.playerController.setTransform({
       x: player.x,
@@ -200,16 +227,24 @@ export class WorldScene extends Phaser.Scene {
       x: player.x,
       y: player.y,
     });
-    const promptText = prompt ? prompt.text : '';
-    if (promptText !== this.lastPromptText) {
-      this.lastPromptText = promptText;
-      this.bridge.emitPromptChanged(promptText);
-    }
+    this.emitPrompt(prompt ? prompt.text : '');
+  }
+
+  private emitPrompt(text: string): void {
+    if (text === this.lastPromptText) return;
+    this.lastPromptText = text;
+    this.bridge?.emitPromptChanged(text);
   }
 
   override update(_time: number, delta: number): void {
-    if (!this.playerController || !this.store) return;
+    if (!this.playerController || !this.store || !this.playerSprite || !this.interactionController) {
+      return;
+    }
     const state = this.store.getState();
+    if (state.player.districtId !== this.activeDistrictId) {
+      this.loadDistrict(state);
+      return;
+    }
     const statusBlocked = state.status !== 'playing';
     const blocked =
       statusBlocked ||
@@ -247,9 +282,6 @@ export class WorldScene extends Phaser.Scene {
       y: result.y,
     });
     const promptText = prompt && !blocked ? prompt.text : '';
-    if (promptText !== this.lastPromptText) {
-      this.lastPromptText = promptText;
-      this.bridge.emitPromptChanged(promptText);
-    }
+    this.emitPrompt(promptText);
   }
 }

@@ -3,13 +3,21 @@ import {
   CURRENT_SCHEMA_VERSION,
   MigrationRegistry,
   SaveError,
+  channelId,
+  createDefaultMigrationRegistry,
+  defaultMigrationRegistry,
+  districtId,
+  migrateV1ToV2,
+  npcId,
   parseEnvelope,
   parseEnvelopeBeforeMigration,
   serializeEnvelope,
   validateEnvelopeBeforeMigration,
   validateEnvelopeShape,
+  validateGameState,
   type RawSaveEnvelope,
 } from '@core/index';
+import { CONTENT_VERSION } from '@content/index';
 import type { GameState } from '@core/index';
 import {
   createTestRegistry,
@@ -31,6 +39,8 @@ describe('save envelope serialization', () => {
     const parsed = parseEnvelope(json);
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+    expect(CONTENT_VERSION).toBe('1.1.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');
@@ -128,15 +138,16 @@ describe('save migrations', () => {
     const state = createTestState('migration', createTestRegistry());
     const current = makeEnvelope(state);
     const currentRaw = current as unknown as RawSaveEnvelope;
+    const content = createTestRegistry();
     const currentRegistry = new MigrationRegistry();
-    const migratedCurrent = currentRegistry.migrate(currentRaw);
+    const migratedCurrent = currentRegistry.migrate(currentRaw, { content });
     expect(migratedCurrent).toEqual(currentRaw);
     expect(migratedCurrent).not.toBe(currentRaw);
 
     const unsupported = { ...currentRaw, schemaVersion: CURRENT_SCHEMA_VERSION + 1 };
-    expect(() => currentRegistry.migrate(unsupported)).toThrow(SaveError);
+    expect(() => currentRegistry.migrate(unsupported, { content })).toThrow(SaveError);
     try {
-      currentRegistry.migrate(unsupported);
+      currentRegistry.migrate(unsupported, { content });
     } catch (error) {
       expect((error as SaveError).code).toBe('unsupported-schema-version');
       expect((error as SaveError).message).toMatch(/newer than supported/);
@@ -158,9 +169,11 @@ describe('save migrations', () => {
         flags: { firstSaleCompleted: false, metSupplier: false },
       },
     }));
+    registry.register(1, migrateV1ToV2);
     expect(registry.has(0)).toBe(true);
-    const migrated = registry.migrate(v0) as unknown as typeof current;
-    expect(migrated.schemaVersion).toBe(1);
+    expect(registry.has(1)).toBe(true);
+    const migrated = registry.migrate(v0, { content }) as unknown as typeof current;
+    expect(migrated.schemaVersion).toBe(2);
     expect(migrated.state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(migrated.state).toEqual(state);
     expect((v0 as { schemaVersion: number }).schemaVersion).toBe(0);
@@ -168,13 +181,76 @@ describe('save migrations', () => {
     expect(() => registry.register(0, (envelope) => envelope)).toThrow(/already registered/);
   });
 
+  it('registers the default 1 -> 2 content backfill migration', () => {
+    expect(defaultMigrationRegistry.has(1)).toBe(true);
+    const content = createTestRegistry();
+    const freshDefault = createDefaultMigrationRegistry();
+    expect(freshDefault.has(1)).toBe(true);
+    const state = createTestState('default-migration', content);
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+    delete (legacyState.districts as Record<string, unknown>).uptown;
+    delete (legacyState.npcs as Record<string, unknown>).jules;
+    delete (legacyState.channels as Record<string, unknown>).street;
+    legacyState.money = 77;
+    legacyState.rng = { s: 123456 };
+    const legacy = {
+      ...makeEnvelope(state),
+      schemaVersion: 1,
+      contentVersion: '1.0.0',
+      state: legacyState,
+    } as unknown as RawSaveEnvelope;
+    const original = JSON.parse(JSON.stringify(legacy));
+    const migrated = freshDefault.migrate(legacy, { content });
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.contentVersion).toBe('1.0.0');
+    const migratedState = migrated.state as GameState;
+    expect(migratedState.money).toBe(77);
+    expect(migratedState.rng).toEqual({ s: 123456 });
+    expect(migratedState.districts[districtId('uptown')]).toEqual({ visited: false });
+    expect(migratedState.districts[districtId('downtown')]).toEqual({ visited: true });
+    expect(migratedState.npcs[npcId('jules')]).toEqual({
+      relationship: 0,
+      interactions: 0,
+    });
+    expect(migratedState.npcs[npcId('mara')]).toEqual({ relationship: 0, interactions: 0 });
+    expect(migratedState.channels[channelId('street')]).toEqual({
+      unlocked: true,
+      salesCompleted: 0,
+    });
+    expect(validateGameState(migratedState, content)).toEqual([]);
+    expect(legacy).toEqual(original);
+    expect(() => migrateV1ToV2(legacy)).toThrow(/requires an active content registry/);
+  });
+
+  it('preserves unknown runtime entries so post-migration validation rejects them', () => {
+    const content = createTestRegistry();
+    const state = createTestState('unknown-after-migration', content);
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+    delete (legacyState.districts as Record<string, unknown>).uptown;
+    (legacyState.districts as Record<string, unknown>).ghost = { visited: false };
+    const legacy = {
+      ...makeEnvelope(state),
+      schemaVersion: 1,
+      state: legacyState,
+    } as unknown as RawSaveEnvelope;
+    const migrated = defaultMigrationRegistry.migrate(legacy, { content });
+    expect(
+      (migrated.state as { districts: Record<string, unknown> }).districts.ghost,
+    ).toEqual({
+      visited: false,
+    });
+    expect(validateGameState(migrated.state as GameState, content).join('\n')).toMatch(
+      /unknown district 'ghost'/,
+    );
+  });
+
   it('rejects missing migrations for older versions', () => {
     const state = createTestState('missing-migration', createTestRegistry());
     const old = { ...makeEnvelope(state, { schemaVersion: 0 }) } as unknown as RawSaveEnvelope;
     const registry = new MigrationRegistry();
-    expect(() => registry.migrate(old)).toThrow(SaveError);
+    expect(() => registry.migrate(old, { content: createTestRegistry() })).toThrow(SaveError);
     try {
-      registry.migrate(old);
+      registry.migrate(old, { content: createTestRegistry() });
     } catch (error) {
       expect((error as SaveError).code).toBe('migration-missing');
     }

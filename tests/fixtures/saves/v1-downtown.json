@@ -1,0 +1,49 @@
+{
+  "format": "candyland-save",
+  "schemaVersion": 1,
+  "contentVersion": "1.0.0",
+  "saveId": "save-legacy-v1",
+  "slotId": "slot-1",
+  "savedAt": "2026-06-01T10:00:00.000Z",
+  "playtimeMs": 12345,
+  "state": {
+    "gameId": "game-4b7da67f",
+    "seed": "candyland",
+    "rng": { "s": 1266525823 },
+    "status": "playing",
+    "clock": { "day": 2, "minutes": 600 },
+    "player": {
+      "districtId": "downtown",
+      "x": 112,
+      "y": 96,
+      "facing": "left",
+      "level": 2,
+      "xp": 30,
+      "skillPoints": 1,
+      "stats": { "charisma": 2, "streetwise": 1, "haggling": 1 },
+      "skills": {}
+    },
+    "money": 42,
+    "heat": 7,
+    "reputation": 3,
+    "inventory": { "sour-strawberry": 4 },
+    "districts": {
+      "downtown": { "visited": true }
+    },
+    "npcs": {
+      "mara": { "relationship": 4, "interactions": 9 }
+    },
+    "channels": {
+      "street": { "unlocked": true, "salesCompleted": 3 }
+    },
+    "police": { "nextEncounterSeq": 2 },
+    "flags": { "firstSaleCompleted": true, "metSupplier": true },
+    "stats": {
+      "salesCompleted": 3,
+      "salesRejected": 1,
+      "totalEarned": 35,
+      "totalDonated": 5,
+      "bribesAttempted": 0
+    }
+  }
+}

@@ -1,15 +1,16 @@
 # CandyLand
 
-CandyLand is a browser-playable, 16-bit-style city sales and risk RPG. You explore a small city district, sell candy, restock from a supplier, manage heat and police encounters, donate to charity, and save your progress.
+CandyLand is a browser-playable, 16-bit-style city sales and risk RPG. You explore two city districts (`downtown` and `uptown`), travel between them from the pause-menu City Map, sell candy, restock from suppliers, manage heat and police encounters, donate to charity, and save your progress.
 
-The implementation is split into four sequential OpenSpec changes:
+The implementation is split into five sequential OpenSpec changes:
 
 1. `bootstrap-project` — project tooling, boundaries, and static build setup
 2. `add-simulation-core` — deterministic rules, content validation, and save contracts
 3. `add-world-exploration` — Tiled district, movement, collision, camera, and interactions
 4. `add-canvas-ui-and-saves` — canvas UI, dialogue choices, browser saves, audio, and QA
+5. `add-city-districts` — second district (`uptown`), deterministic travel, City Map screen, multi-map switching, save schema v2 migration
 
-All four changes are implemented: the deterministic simulation core, the Tiled world layer, the in-canvas UI and dialogue/screens, browser saves and file import/export, gesture-gated audio, and the startup content-validation error screen. The vertical slice is playable from the title screen through sales, restock, charity, police encounters, arrest recovery, and save/load. Host-side manual browser QA is still tracked in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md) (the agent container has no browser binary).
+All five changes are implemented: the deterministic simulation core, the Tiled world layer with both district maps, the in-canvas UI and dialogue/screens including the pause-menu City Map, browser saves with schema v1→v2 migration and file import/export, gesture-gated audio, and the startup content-validation error screen. The game is playable from the title screen through sales, restock, charity, district travel, police encounters, arrest recovery, and save/load. Host-side manual browser QA is still tracked in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md) (the agent container has no browser binary; Docker-level verification is skipped because the `docker` CLI is unavailable).
 
 ## Requirements
 
@@ -44,11 +45,11 @@ Aliases are configured in `tsconfig.json`, `vite.config.ts`, and `vitest.config.
 ## Playing the vertical slice
 
 - **Title screen:** `New Game`, `Continue` (most recent valid save; disabled with a readable message when none exist), and `Load Game`. Open with `?seed=candyland` or `?seed=lucky` to apply a QA seed; during `npm run dev`, the title also shows a dev-only seed field.
-- **Controls:** `WASD` or arrow keys move; `E` / `Enter` / `Space` interact or confirm; `Escape` cancels the top modal or opens/closes pause; `I` or `Tab` opens inventory while playing; `P` toggles pause; mouse clicks/hover work on all buttons, lists, and quantity controls.
-- **Stream:** talk to Mara to sell candy, visit the supplier to buy stock, visit the charity to donate, and resolve police encounters with a bribe or arrest. The HUD shows money, heat with numeric/label bands (`Low`/`Watch`/`High`/`Critical`/`Bust`), day/time, district, and the interaction prompt.
-- **Saves:** three manual slots (`slot-1`..`slot-3`) plus `autosave` under `localStorage` keys `candyland:save:<slotId>`. Saving is blocked in police encounters/arrest; autosave fires when any valid command advances `clock.day` while playing. The save/load screen supports Load/Delete/Export/Import per slot (autosave omits Save/Import), overwrite/delete confirmations, corrupt-slot badges, and `Export Current Session` even when storage is unavailable.
+- **Controls:** `WASD` or arrow keys move; `E` / `Enter` / `Space` interact or confirm; `Escape` cancels the top modal or opens/closes pause; `I` or `Tab` opens inventory while playing; `P` toggles pause; mouse clicks/hover work on all buttons, lists, and quantity controls. In pause, choose `City Map` to view districts, select a non-current district, and confirm `Travel` (`Escape` returns to Pause without changing state).
+- **Districts and stream:** `downtown` (Mara, Sour Strawberry, Candy Wholesaler, City Charity) and `uptown` (Jules, Salted Caramel, Uptown Supplier, Uptown Charity) have distinct price/risk/demand modifiers and their own embedded-tileset Tiled maps (`24×14` Uptown). Talking to NPCs sells candy, visiting suppliers restocks, visiting charities donates, and police encounters resolve with a bribe or arrest. Travel uses `TRAVEL_TO_DISTRICT`, costs `30` minutes by default (`travelTimeCostMinutes`), consumes no RNG, marks the destination visited, and places the player at its spawn facing down. The HUD shows money, heat with numeric/label bands (`Low`/`Watch`/`High`/`Critical`/`Bust`), day/time, current district, and the interaction prompt.
+- **Saves:** three manual slots (`slot-1`..`slot-3`) plus `autosave` under `localStorage` keys `candyland:save:<slotId>`. The current save schema is version `2` (content version `1.1.0`); valid schema `1` saves from the single-district build are migrated on load/import with content-aware runtime backfill for Uptown/Jules while preserving progress, saveId, and target-slot override. Saving is blocked in police encounters/arrest; autosave fires when any valid command (including travel) advances `clock.day` while playing. The save/load screen supports Load/Delete/Export/Import per slot (autosave omits Save/Import), overwrite/delete confirmations, corrupt-slot badges, and `Export Current Session` even when storage is unavailable.
 - **Audio:** Web Audio unlocks only on the first title-screen gesture, plays synthesized confirm/cancel/error tones, suspends when the tab is hidden, mutes from the pause menu, and degrades silently if Web Audio is missing.
-- **QA seeds:** default content yields first-sale success for `?seed=candyland` and rejection for `?seed=lucky`; full AC1–AC18 steps are in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md).
+- **QA seeds:** default content yields first-sale success for `?seed=candyland` and rejection for `?seed=lucky`; full AC1–AC19 steps are in [docs/qa/vertical-slice-checklist.md](docs/qa/vertical-slice-checklist.md). The sale screen defaults to owned candy matching the NPC's preferred tags (for example owned Salted Caramel for Jules) and offers `Change Candy` when multiple candies are owned.
 
 ## Setup and development
 
@@ -73,7 +74,7 @@ npm run build
 npm run preview
 ```
 
-`vite.config.ts` sets `base: './'` and runtime asset URLs are relative (`assets/...`, never leading-slash `/assets/...`). The production `dist/` bundle can therefore be served from a nested subpath such as `/candyland/` or on static hosts such as GitHub Pages and itch.io. `preview` also binds `0.0.0.0` (port `4173`).
+`vite.config.ts` sets `base: './'` and runtime asset URLs are relative (`assets/...`, never leading-slash `/assets/...`). The production `dist/` bundle contains both `assets/maps/downtown.tmj` and `assets/maps/uptown.tmj` and can therefore be served from a nested subpath such as `/candyland/` or on static hosts such as GitHub Pages and itch.io. `preview` also binds `0.0.0.0` (port `4173`).
 
 ## Scripts and verification
 
@@ -99,7 +100,7 @@ Core boundary enforcement has three layers:
 
 `typescript` is the TypeScript 7.1 compiler used by `tsc`. The `typescript6` alias, `.npmrc`, and `scripts/eslint-ts6-compat.cjs` provide the classic TypeScript API still required by the typescript-eslint 8.x parser; keep them together when upgrading the toolchain.
 
-The automated suite covers the simulation core, content/map contracts, integration/replay flows, `GameStore`/`InputMap`/input precedence and suppression, `AudioManager`, the localStorage/browser file/clock/ID adapters, UI selectors and dialogue/modal/toast controllers, and the bitmap font/layout contract. No new runtime dependencies were added, so `Dockerfile` and `docker-compose.yml` remain unchanged for this change.
+The automated suite covers the simulation core (including deterministic travel, RNG isolation, and time/rollover), content and two-district map contracts, schema v1→v2 migration/load/import/export, integration/replay flows, district-world map URL/marker/collision helpers, `GameStore`/`InputMap`/input precedence and suppression, `AudioManager`, the localStorage/browser file/clock/ID adapters, UI selectors (including City Map) and dialogue/modal/toast controllers, and the bitmap font/layout contract. No new runtime dependencies or container changes were introduced for `add-city-districts`, so `Dockerfile` and `docker-compose.yml` remain unchanged.
 
 ## WebGL requirement
 
@@ -131,6 +132,7 @@ npx openspec validate bootstrap-project --strict
 npx openspec validate add-simulation-core --strict
 npx openspec validate add-world-exploration --strict
 npx openspec validate add-canvas-ui-and-saves --strict
+npx openspec validate add-city-districts --strict
 ```
 
 Changes are implemented and archived in order. Keep `docs/architecture.md`, `NOTES.md`, `AGENTS.md`, and OpenSpec artifacts coherent when implementation decisions change.

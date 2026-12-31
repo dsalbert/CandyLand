@@ -7,7 +7,7 @@ import {
   itemId,
   npcId,
 } from '@core/index';
-import { advance, createTestRegistry, createTestState } from '../helpers/fixtures';
+import { advance, createTestRegistry, createTestState, mutateState } from '../helpers/fixtures';
 
 const candy = itemId('sour-strawberry');
 const street = channelId('street');
@@ -98,6 +98,47 @@ describe('economic sanity and integer currency', () => {
     expect(expectedMitigationCost).toBeCloseTo(1.7, 10);
     expect(expectedMargin).toBeCloseTo(1.2, 10);
     expect(expectedMargin).toBeGreaterThan(0);
+  });
+
+  it('gives Uptown Salted Caramel distinct price, demand, and risk previews', () => {
+    const content = createTestRegistry();
+    const jules = npcId('jules');
+    const saltedCaramel = itemId('salted-caramel');
+    const uptownState = mutateState(createTestState('uptown-preview', content), (draft) => {
+      draft.player.districtId = 'uptown' as never;
+      draft.inventory[saltedCaramel] = 2;
+    });
+    const preview = computeSalePreview(
+      uptownState,
+      { candyId: saltedCaramel, channelId: street, npcId: jules, quantity: 1 },
+      content,
+    );
+    expect(preview).toMatchObject({
+      unitPrice: 11,
+      totalProceeds: 11,
+      tagAffinityBonus: 0.05,
+      successRiskAdded: 3,
+      rejectedRiskAdded: 2,
+    });
+    expect(Number(preview.successChance.toFixed(6))).toBe(0.75);
+    expect(computeSalePreview(
+      uptownState,
+      { candyId: saltedCaramel, channelId: street, npcId: jules, quantity: 1 },
+      content,
+    ).unitPrice).toBeGreaterThan(
+      computeSalePreview(
+        createTestState('downtown-preview', content),
+        { candyId: candy, channelId: street, npcId: mara, quantity: 1 },
+        content,
+      ).unitPrice,
+    );
+    expect(content.getNpc(jules).preferences.candyTags).toEqual(['rich', 'sweet']);
+    expect(content.getSupplier(interactionId('uptown-supplier')).candyId).toBe(
+      'salted-caramel',
+    );
+    expect(content.getCharity(interactionId('uptown-charity')).name).toBe(
+      'Uptown Charity',
+    );
   });
 
   it('supports a viable restock -> sell -> charity mitigation loop', () => {

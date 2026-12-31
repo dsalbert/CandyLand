@@ -54,5 +54,7 @@ export function getActionTimeCostMinutes(
       return balance.bribeTimeCostMinutes;
     case 'REST_OR_ADVANCE_TIME':
       return balance.restTimeCostMinutes;
+    case 'TRAVEL_TO_DISTRICT':
+      return balance.travelTimeCostMinutes;
   }
 }
