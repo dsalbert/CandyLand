@@ -46,9 +46,13 @@ export function selectHudStatus(
   content: ContentRegistry,
 ): HudStatusView {
   const heat = selectHeatView(state.heat);
-  const districtName = content.hasDistrict(state.player.districtId)
-    ? content.getDistrict(state.player.districtId).name
-    : String(state.player.districtId);
+  const interiorId = state.player.interiorId;
+  const districtName =
+    interiorId !== undefined && content.hasBuilding(interiorId)
+      ? content.getBuilding(interiorId).name
+      : content.hasDistrict(state.player.districtId)
+        ? content.getDistrict(state.player.districtId).name
+        : String(state.player.districtId);
   return {
     money: state.money,
     reputation: state.reputation,

@@ -90,6 +90,10 @@ describe('district world construction and markers', () => {
       'uptown-garden-fountain',
       'uptown-civic-clock',
     ]);
+    expect(markers.buildings.map((marker) => marker.contentId)).toEqual([
+      'uptown-confectionery',
+      'uptown-marble-gallery',
+    ]);
   });
 
   it('builds both districts with content-derived targets, prompts, and collisions', () => {
@@ -108,6 +112,8 @@ describe('district world construction and markers', () => {
       'E: Sit on Park Bench',
       'E: Inspect Candy Plaza Fountain',
       'E: Inspect Plaza Clock',
+      'E: Enter Sweet Spot Candy Shop',
+      'E: Enter Downtown Civic Hall',
     ]);
     expect(downtown.collisions.isWalkable(80, 96)).toBe(true);
     expect(downtown.collisions.isWalkable(24, 24)).toBe(false);
@@ -150,6 +156,8 @@ describe('district world construction and markers', () => {
       { id: 'uptown-pond-bench', type: 'object' },
       { id: 'uptown-garden-fountain', type: 'object' },
       { id: 'uptown-civic-clock', type: 'object' },
+      { id: 'uptown-confectionery', type: 'building' },
+      { id: 'uptown-marble-gallery', type: 'building' },
     ]);
     expect(uptown.collisions.isWalkable(96, 112)).toBe(true);
     expect(uptown.collisions.isWalkable(24, 24)).toBe(false);

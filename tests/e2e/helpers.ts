@@ -14,7 +14,7 @@ export const SEED_BRIBE_SUCCESS = 'e2e-sale-success-bribe-success-5';
 export const SEED_BRIBE_FAIL = 'e2e-sale-success-bribe-fail-13';
 
 export const CONTENT_VERSION = APP_CONTENT_VERSION;
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
 
@@ -26,6 +26,7 @@ export interface GameStateSnapshot {
   clock: { day: number; minutes: number };
   player: {
     districtId: string;
+    interiorId?: string;
     x: number;
     y: number;
     facing: Facing;

@@ -3281,6 +3281,38 @@
               "value": "uptown-civic-clock"
             }
           ]
+        },
+        {
+          "id": 9,
+          "name": "uptown-confectionery",
+          "type": "building",
+          "x": 488,
+          "y": 264,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-confectionery"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "uptown-marble-gallery",
+          "type": "building",
+          "x": 72,
+          "y": 424,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-marble-gallery"
+            }
+          ]
         }
       ],
       "opacity": 1,
@@ -3291,7 +3323,7 @@
     }
   ],
   "nextlayerid": 4,
-  "nextobjectid": 9,
+  "nextobjectid": 11,
   "orientation": "orthogonal",
   "renderorder": "right-down",
   "tiledversion": "1.11.2",

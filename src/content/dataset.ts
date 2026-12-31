@@ -1,5 +1,10 @@
-import type { CandyDefinition, ContentDataset } from '@core/content/content-schemas';
+import type {
+  BuildingDefinition,
+  CandyDefinition,
+  ContentDataset,
+} from '@core/content/content-schemas';
 import {
+  buildingId,
   channelId,
   cityObjectId,
   dialogueNodeId,
@@ -10,13 +15,14 @@ import {
   npcId,
   skillId,
 } from '@core/types/ids';
+import { buildingMapContracts } from './building-maps';
 import { CONTENT_VERSION } from './content-version';
 import {
   downtownMapContract,
   uptownMapContract,
 } from './district-maps';
 
-export { downtownMapContract, uptownMapContract };
+export { buildingMapContracts, downtownMapContract, uptownMapContract };
 
 const sourStrawberry: CandyDefinition = {
   id: itemId('sour-strawberry'),
@@ -135,6 +141,10 @@ export const gameContentDataset: ContentDataset = {
         cityObjectId('downtown-plaza-fountain'),
         cityObjectId('downtown-plaza-clock'),
       ],
+      buildingIds: [
+        buildingId('downtown-sweet-spot'),
+        buildingId('downtown-civic-hall'),
+      ],
     },
     {
       id: districtId('uptown'),
@@ -156,6 +166,10 @@ export const gameContentDataset: ContentDataset = {
         cityObjectId('uptown-pond-bench'),
         cityObjectId('uptown-garden-fountain'),
         cityObjectId('uptown-civic-clock'),
+      ],
+      buildingIds: [
+        buildingId('uptown-confectionery'),
+        buildingId('uptown-marble-gallery'),
       ],
     },
   ],
@@ -420,8 +434,67 @@ export const gameContentDataset: ContentDataset = {
       action: 'inspect',
     },
   ],
+  buildings: [
+    {
+      id: buildingId('downtown-sweet-spot'),
+      name: 'Sweet Spot Candy Shop',
+      districtId: districtId('downtown'),
+      exteriorPosition: { x: 104, y: 88 },
+      prompt: 'E: Enter Sweet Spot Candy Shop',
+      description:
+        'Walls of striped candy jars and a polished counter make this the sweetest shop downtown.',
+      interiorTilemapKey: 'sweet-spot-candy-shop-interior',
+      interiorBounds: { widthPx: 160, heightPx: 112 },
+      interiorSpawn: { x: 88, y: 56 },
+      interiorExit: { x: 88, y: 88 },
+      exitPrompt: 'E: Exit to Downtown',
+    },
+    {
+      id: buildingId('downtown-civic-hall'),
+      name: 'Downtown Civic Hall',
+      districtId: districtId('downtown'),
+      exteriorPosition: { x: 600, y: 360 },
+      prompt: 'E: Enter Downtown Civic Hall',
+      description:
+        'A marble lobby with brass trim and civic banners. The city runs on sweet paperwork here.',
+      interiorTilemapKey: 'downtown-civic-hall-interior',
+      interiorBounds: { widthPx: 192, heightPx: 128 },
+      interiorSpawn: { x: 104, y: 72 },
+      interiorExit: { x: 104, y: 104 },
+      exitPrompt: 'E: Exit to Downtown',
+    },
+    {
+      id: buildingId('uptown-confectionery'),
+      name: 'Uptown Confectionery',
+      districtId: districtId('uptown'),
+      exteriorPosition: { x: 488, y: 264 },
+      prompt: 'E: Enter Uptown Confectionery',
+      description:
+        'A pastel showroom of gold-trimmed cases presenting Uptown\'s most elegant sweets.',
+      interiorTilemapKey: 'uptown-confectionery-interior',
+      interiorBounds: { widthPx: 160, heightPx: 128 },
+      interiorSpawn: { x: 88, y: 72 },
+      interiorExit: { x: 88, y: 104 },
+      exitPrompt: 'E: Exit to Uptown',
+    },
+    {
+      id: buildingId('uptown-marble-gallery'),
+      name: 'Uptown Marble Gallery',
+      districtId: districtId('uptown'),
+      exteriorPosition: { x: 72, y: 424 },
+      prompt: 'E: Enter Uptown Marble Gallery',
+      description:
+        'A quiet marble gallery of candy-wrapper art, marble hearts, and polished floors.',
+      interiorTilemapKey: 'uptown-marble-gallery-interior',
+      interiorBounds: { widthPx: 192, heightPx: 112 },
+      interiorSpawn: { x: 104, y: 56 },
+      interiorExit: { x: 104, y: 88 },
+      exitPrompt: 'E: Exit to Uptown',
+    },
+  ] satisfies BuildingDefinition[],
   maps: {
     downtown: downtownMapContract,
     uptown: uptownMapContract,
+    ...buildingMapContracts,
   },
 };

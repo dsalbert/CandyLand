@@ -117,8 +117,8 @@ describe('heat and justice integration flows', () => {
       expect(result.error).toBeUndefined();
     }
     const saved = await first.session.save('slot-2');
-    expect(saved.envelope.schemaVersion).toBe(4);
-    expect(saved.envelope.contentVersion).toBe('1.5.0');
+    expect(saved.envelope.schemaVersion).toBe(5);
+    expect(saved.envelope.contentVersion).toBe('1.6.0');
 
     const resumed = createSession(first.storage);
     const loaded = await resumed.session.load('slot-2');
@@ -250,7 +250,7 @@ describe('heat and justice integration flows', () => {
     expect(bail.error).toBeUndefined();
     expect(bail.state.status).toBe('playing');
     const saved = await split.session.save('slot-2');
-    expect(saved.envelope.schemaVersion).toBe(4);
+    expect(saved.envelope.schemaVersion).toBe(5);
     expect(split.storage.getRaw('slot-1')).toBe(rawManual);
 
     const loader = createSession(split.storage);
@@ -292,8 +292,8 @@ describe('heat and justice integration flows', () => {
     ]);
     const autosave = await storage.read('autosave');
     expect(autosave).not.toBeNull();
-    expect(autosave?.schemaVersion).toBe(4);
-    expect(autosave?.contentVersion).toBe('1.5.0');
+    expect(autosave?.schemaVersion).toBe(5);
+    expect(autosave?.contentVersion).toBe('1.6.0');
     expect(autosave?.state).toEqual(result.state);
     expect(storage.getRaw('slot-1')).toBe(rawManual);
     expect(await storage.read('slot-2')).toBeNull();
@@ -330,8 +330,8 @@ describe('heat and justice integration flows', () => {
     expect(result.events.some((event) => event.type === 'HeatDecayed')).toBe(false);
     const autosave = await storage.read('autosave');
     expect(autosave).not.toBeNull();
-    expect(autosave?.schemaVersion).toBe(4);
-    expect(autosave?.contentVersion).toBe('1.5.0');
+    expect(autosave?.schemaVersion).toBe(5);
+    expect(autosave?.contentVersion).toBe('1.6.0');
     expect(autosave?.state).toEqual(result.state);
     expect(storage.getRaw('slot-1')).toBe(rawManual);
     expect(await storage.read('slot-2')).toBeNull();

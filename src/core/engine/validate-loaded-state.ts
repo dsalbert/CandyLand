@@ -4,6 +4,7 @@ import type { GameState } from '@core/state/GameState';
 import { cloneGameState } from '@core/state/GameState';
 import type { Facing, GameStatus } from '@core/types/common';
 import { FACINGS, GAME_STATUSES } from '@core/types/common';
+import type { BuildingId } from '@core/types/ids';
 import { getMaxPossibleInventoryCapacity } from '@core/systems/channel-system';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -105,6 +106,26 @@ export function validateGameState(
   } else {
     if (typeof state.player.districtId !== 'string' || !content.hasDistrict(state.player.districtId)) {
       push(`player references unknown district '${String(state.player.districtId ?? '')}'.`);
+    }
+    const interiorId = (
+      state.player as unknown as { interiorId?: unknown }
+    ).interiorId;
+    if (interiorId !== undefined) {
+      if (typeof interiorId !== 'string' || !content.hasBuilding(interiorId)) {
+        push(
+          `player references unknown building '${String(interiorId ?? '')}'.`,
+        );
+      } else {
+        const building = content.getBuilding(interiorId as BuildingId);
+        if (
+          typeof state.player.districtId === 'string' &&
+          building.districtId !== state.player.districtId
+        ) {
+          push(
+            `player interiorId '${String(interiorId)}' belongs to district '${String(building.districtId)}', not '${state.player.districtId}'.`,
+          );
+        }
+      }
     }
     if (!isFiniteNumber(state.player.x) || !isFiniteNumber(state.player.y)) {
       push('player x/y must be finite numbers.');
@@ -301,6 +322,27 @@ export function sanitizeLoadedPosition(
   state: GameState,
   content: ContentRegistry,
 ): PositionSanitizationResult {
+  const interiorId = state.player.interiorId;
+  if (interiorId !== undefined && content.hasBuilding(interiorId)) {
+    const building = content.getBuilding(interiorId);
+    const positionOk =
+      Number.isFinite(state.player.x) &&
+      Number.isFinite(state.player.y) &&
+      content.isWalkableInBuilding(interiorId, state.player.x, state.player.y);
+    if (positionOk) {
+      return { state, notifications: [] };
+    }
+    const next = cloneGameState(state);
+    next.player.x = building.interiorSpawn.x;
+    next.player.y = building.interiorSpawn.y;
+    const notification: GameEvent = {
+      type: 'NotificationRaised',
+      code: 'POSITION_RESET',
+      message:
+        'Saved position was out of bounds or blocked by a solid tile; moved to the building spawn point.',
+    };
+    return { state: next, notifications: [notification] };
+  }
   const district = content.getDistrict(state.player.districtId);
   const positionOk =
     Number.isFinite(state.player.x) &&

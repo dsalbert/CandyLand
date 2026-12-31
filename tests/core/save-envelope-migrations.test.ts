@@ -12,6 +12,7 @@ import {
   migrateV1ToV2,
   migrateV2ToV3,
   migrateV3ToV4,
+  migrateV4ToV5,
   npcId,
   parseEnvelope,
   parseEnvelopeBeforeMigration,
@@ -44,8 +45,8 @@ describe('save envelope serialization', () => {
     const parsed = parseEnvelope(json);
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
-    expect(CURRENT_SCHEMA_VERSION).toBe(4);
-    expect(CONTENT_VERSION).toBe('1.5.0');
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+    expect(CONTENT_VERSION).toBe('1.6.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');
@@ -177,12 +178,13 @@ describe('save migrations', () => {
     registry.register(1, migrateV1ToV2);
     registry.register(2, migrateV2ToV3);
     registry.register(3, migrateV3ToV4);
+    registry.register(4, migrateV4ToV5);
     expect(registry.has(0)).toBe(true);
     expect(registry.has(1)).toBe(true);
     expect(registry.has(2)).toBe(true);
     expect(registry.has(3)).toBe(true);
     const migrated = registry.migrate(v0, { content }) as unknown as typeof current;
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(migrated.state).toEqual(state);
     expect((v0 as { schemaVersion: number }).schemaVersion).toBe(0);
@@ -210,7 +212,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = freshDefault.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.contentVersion).toBe('1.0.0');
     const migratedState = migrated.state as GameState;
     expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
@@ -264,7 +266,7 @@ describe('save migrations', () => {
 
     expect(() => migrateV2ToV3(legacy)).toThrow(/requires an active content registry/);
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.contentVersion).toBe('1.2.0');
     const migratedState = migrated.state as GameState;
     expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
@@ -367,7 +369,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const playingOriginal = JSON.parse(JSON.stringify(playingEnvelope));
     const migratedPlaying = defaultMigrationRegistry.migrate(playingEnvelope, { content });
-    expect(migratedPlaying.schemaVersion).toBe(4);
+    expect(migratedPlaying.schemaVersion).toBe(5);
     expect(migratedPlaying.contentVersion).toBe('1.3.0');
     expect(migratedPlaying.saveId).toBe('save-v3-playing');
     expect(migratedPlaying.slotId).toBe('slot-2');
@@ -388,7 +390,7 @@ describe('save migrations', () => {
       ...makeEnvelope(encounter, { schemaVersion: 3, contentVersion: '1.3.0' }),
     } as unknown as RawSaveEnvelope;
     const migratedEncounter = defaultMigrationRegistry.migrate(encounterEnvelope, { content });
-    expect(migratedEncounter.schemaVersion).toBe(4);
+    expect(migratedEncounter.schemaVersion).toBe(5);
     expect(migratedEncounter.state).toEqual(encounter);
     expect(
       Object.prototype.hasOwnProperty.call(migratedEncounter.state as object, 'jail'),
@@ -420,7 +422,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.contentVersion).toBe('1.3.0');
     expect(migrated.saveId).toBe('save-v3-arrested');
     expect(migrated.slotId).toBe('slot-3');
@@ -500,7 +502,7 @@ describe('save migrations', () => {
       state: malformed,
     } as unknown as RawSaveEnvelope;
     const migratedMalformed = defaultMigrationRegistry.migrate(malformedEnvelope, { content });
-    expect(migratedMalformed.schemaVersion).toBe(4);
+    expect(migratedMalformed.schemaVersion).toBe(5);
     const malformedState = migratedMalformed.state as Record<string, unknown>;
     expect(malformedState.status).toBe('jailed');
     expect(malformedState.clock).toEqual({ day: 0, minutes: 0 });

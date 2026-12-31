@@ -1,4 +1,5 @@
 import type {
+  BuildingDefinition,
   ContentDataset,
   DistrictDefinition,
   MapLayerContract,
@@ -17,6 +18,35 @@ interface MapReferenceSets {
   charityIds: ReadonlySet<string>;
   supplierIds: ReadonlySet<string>;
   cityObjectIds: ReadonlySet<string>;
+  buildingIds: ReadonlySet<string>;
+  buildingsById: ReadonlyMap<string, BuildingDefinition>;
+}
+
+function isPointSymbolWalkable(
+  map: TiledMapContract,
+  collisionData: readonly number[] | undefined,
+  point: { x?: unknown; y?: unknown },
+): boolean {
+  if (
+    !collisionData ||
+    !isInteger(map.width) ||
+    !isInteger(map.height) ||
+    !isFiniteNumber(point.x) ||
+    !isFiniteNumber(point.y)
+  ) {
+    return false;
+  }
+  const tileX = Math.floor(point.x / MAP_TILE_SIZE);
+  const tileY = Math.floor(point.y / MAP_TILE_SIZE);
+  if (
+    tileX < 0 ||
+    tileY < 0 ||
+    tileX >= map.width ||
+    tileY >= map.height
+  ) {
+    return false;
+  }
+  return collisionData[tileY * map.width + tileX] === 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +74,17 @@ function collectContentIds(value: unknown): Set<string> {
     }
   }
   return ids;
+}
+
+function collectBuildingsById(value: unknown): Map<string, BuildingDefinition> {
+  const buildings = new Map<string, BuildingDefinition>();
+  if (!Array.isArray(value)) return buildings;
+  for (const entry of value) {
+    if (isRecord(entry) && nonEmptyString(entry.id)) {
+      buildings.set(entry.id, entry as unknown as BuildingDefinition);
+    }
+  }
+  return buildings;
 }
 
 function safeDistrictId(district: unknown): string {
@@ -144,6 +185,7 @@ function validateObjectMarker(
   refs: MapReferenceSets,
   seenMarkers: Map<string, number>,
   spawnMarkers: MapObjectContract[],
+  seenBuildingMarkers: Set<string>,
   push: (path: string, message: string) => void,
 ): void {
   const path = `maps.${mapKey}.layers.objects.objects[${objectIndex}]`;
@@ -157,7 +199,8 @@ function validateObjectMarker(
     rawType !== 'npc' &&
     rawType !== 'charity' &&
     rawType !== 'supplier' &&
-    rawType !== 'object'
+    rawType !== 'object' &&
+    rawType !== 'building'
   ) {
     push(
       path,
@@ -200,6 +243,7 @@ function validateObjectMarker(
   const districtNpcIds = safeArray<unknown>(district.npcIds);
   const districtInteractionIds = safeArray<unknown>(district.interactionIds);
   const districtCityObjectIds = safeArray<unknown>(district.cityObjectIds);
+  const districtBuildingIds = safeArray<unknown>(district.buildingIds);
 
   if (rawType === 'spawn') {
     spawnMarkers.push(object);
@@ -247,6 +291,39 @@ function validateObjectMarker(
         path,
         `Map '${mapKey}' object marker '${contentId}' is not listed in district '${districtId}'.cityObjectIds.`,
       );
+    }
+    return;
+  }
+
+  if (rawType === 'building') {
+    seenBuildingMarkers.add(contentId);
+    if (!refs.buildingIds.has(contentId)) {
+      push(
+        path,
+        `Map '${mapKey}' building marker references unknown building '${contentId}'.`,
+      );
+    } else if (!districtBuildingIds.includes(contentId)) {
+      push(
+        path,
+        `Map '${mapKey}' building marker '${contentId}' is not listed in district '${districtId}'.buildingIds.`,
+      );
+    } else {
+      const building = refs.buildingsById.get(contentId);
+      if (building && building.districtId !== districtId) {
+        push(
+          path,
+          `Map '${mapKey}' building marker '${contentId}' belongs to district '${String(building.districtId)}', not '${districtId}'.`,
+        );
+      } else if (
+        building &&
+        (object.x !== building.exteriorPosition.x ||
+          object.y !== building.exteriorPosition.y)
+      ) {
+        push(
+          path,
+          `Map '${mapKey}' building marker '${contentId}' must match building exteriorPosition (${building.exteriorPosition.x}, ${building.exteriorPosition.y}).`,
+        );
+      }
     }
     return;
   }
@@ -421,9 +498,12 @@ export function validateDistrictMap(
     charityIds: collectContentIds(rawDataset.charities),
     supplierIds: collectContentIds(rawDataset.suppliers),
     cityObjectIds: collectContentIds(rawDataset.cityObjects),
+    buildingIds: collectContentIds(rawDataset.buildings),
+    buildingsById: collectBuildingsById(rawDataset.buildings),
   };
   const seenMarkers = new Map<string, number>();
   const spawnMarkers: MapObjectContract[] = [];
+  const seenBuildingMarkers = new Set<string>();
   const objects = safeArray<MapObjectContract>(objectsLayer?.objects);
   if (objectsLayer && !Array.isArray(objectsLayer.objects)) {
     push(
@@ -444,8 +524,28 @@ export function validateDistrictMap(
       refs,
       seenMarkers,
       spawnMarkers,
+      seenBuildingMarkers,
       push,
     );
+  }
+
+  for (const building of refs.buildingsById.values()) {
+    if (building.districtId !== districtId) continue;
+    if (!seenBuildingMarkers.has(building.id)) {
+      push(
+        `${path}.layers.objects`,
+        `Map '${mapKey}' is missing building marker for building '${String(building.id)}'.`,
+      );
+    }
+    if (
+      collisionData &&
+      !isPointSymbolWalkable(map, collisionData, building.exteriorPosition ?? {})
+    ) {
+      push(
+        `buildings.${String(building.id)}.exteriorPosition`,
+        `Building '${String(building.id)}' exteriorPosition must be inside map '${mapKey}' on a walkable tile.`,
+      );
+    }
   }
 
   const spawnPoint = isRecord(district.spawnPoint)
@@ -499,6 +599,156 @@ export function validateDistrictMap(
       push(
         `districts.${districtId}.spawnPoint`,
         `District '${districtId}' spawn point overlaps a solid tile or is out of bounds.`,
+      );
+    }
+  }
+}
+
+export function validateInteriorMap(
+  building: BuildingDefinition,
+  map: TiledMapContract,
+  push: (path: string, message: string) => void,
+): void {
+  const mapKey =
+    typeof building.interiorTilemapKey === 'string'
+      ? building.interiorTilemapKey
+      : '';
+  const path = `maps.${mapKey}`;
+  if (typeof map !== 'object' || map === null || Array.isArray(map)) {
+    push(path, `Map '${mapKey}' must be an object.`);
+    return;
+  }
+  if (map.orientation !== 'orthogonal') {
+    push(`${path}.orientation`, `Map '${mapKey}' must be orthogonal.`);
+  }
+  if (map.infinite !== false) {
+    push(`${path}.infinite`, `Map '${mapKey}' must be finite (infinite: false).`);
+  }
+  if (map.renderorder !== 'right-down') {
+    push(`${path}.renderorder`, `Map '${mapKey}' renderorder must be 'right-down'.`);
+  }
+  if (map.tilewidth !== MAP_TILE_SIZE || map.tileheight !== MAP_TILE_SIZE) {
+    push(
+      `${path}.tilewidth`,
+      `Map '${mapKey}' tile size must be ${MAP_TILE_SIZE}x${MAP_TILE_SIZE}.`,
+    );
+  }
+  if (!isInteger(map.width) || map.width <= 0) {
+    push(`${path}.width`, `Map '${mapKey}' width must be a positive integer.`);
+  }
+  if (!isInteger(map.height) || map.height <= 0) {
+    push(`${path}.height`, `Map '${mapKey}' height must be a positive integer.`);
+  }
+  const hasDimensions =
+    isInteger(map.width) && map.width > 0 && isInteger(map.height) && map.height > 0;
+
+  const bounds = isRecord(building.interiorBounds)
+    ? building.interiorBounds
+    : undefined;
+  const boundsValid =
+    bounds &&
+    isInteger(bounds.widthPx) &&
+    bounds.widthPx > 0 &&
+    isInteger(bounds.heightPx) &&
+    bounds.heightPx > 0;
+  if (!bounds || !boundsValid) {
+    push(
+      `buildings.${String(building.id)}.interiorBounds`,
+      `Building '${String(building.id)}' interiorBounds must have positive integer widthPx/heightPx.`,
+    );
+  } else if (hasDimensions) {
+    const expectedWidth = map.width! * MAP_TILE_SIZE;
+    const expectedHeight = map.height! * MAP_TILE_SIZE;
+    if (
+      bounds.widthPx !== expectedWidth ||
+      bounds.heightPx !== expectedHeight
+    ) {
+      push(
+        `buildings.${String(building.id)}.interiorBounds`,
+        `Building '${String(building.id)}' interiorBounds must match interior map '${mapKey}' pixel dimensions (${expectedWidth}x${expectedHeight}).`,
+      );
+    }
+  }
+
+  const layers = safeArray<MapLayerContract>(map.layers);
+  if (!Array.isArray(map.layers)) {
+    push(`${path}.layers`, `Map '${mapKey}' must contain a layers array.`);
+  }
+  if (
+    layers.length !== REQUIRED_MAP_LAYER_NAMES.length ||
+    REQUIRED_MAP_LAYER_NAMES.some((name, index) => {
+      const layer = layers[index];
+      return !isRecord(layer) || layer.name !== name;
+    })
+  ) {
+    push(
+      `${path}.layers`,
+      `Map '${mapKey}' layers must be exactly ${REQUIRED_MAP_LAYER_NAMES.join(', ')} in that order.`,
+    );
+  }
+  const findLayer = (name: string): MapLayerContract | undefined =>
+    layers.find(
+      (layer): layer is MapLayerContract =>
+        isRecord(layer) && layer.name === name,
+    );
+
+  validateTileLayer(
+    mapKey,
+    'ground',
+    findLayer('ground'),
+    map.width,
+    map.height,
+    'tilelayer',
+    push,
+  );
+  const collisionData = validateTileLayer(
+    mapKey,
+    'collision',
+    findLayer('collision'),
+    map.width,
+    map.height,
+    'tilelayer',
+    push,
+  );
+  const objectsLayer = findLayer('objects');
+  if (!objectsLayer) {
+    push(
+      `${path}.layers.objects`,
+      `Map '${mapKey}' is missing required layer 'objects'.`,
+    );
+  } else if (objectsLayer.type !== 'objectgroup') {
+    push(
+      `${path}.layers.objects`,
+      `Layer 'objects' must be of type 'objectgroup'.`,
+    );
+  } else if (!Array.isArray(objectsLayer.objects)) {
+    push(
+      `${path}.layers.objects.objects`,
+      `Map '${mapKey}' objects layer must contain an objects array.`,
+    );
+  } else if (objectsLayer.objects.length > 0) {
+    push(
+      `${path}.layers.objects.objects`,
+      `Interior map '${mapKey}' must not contain object markers.`,
+    );
+  }
+
+  validateTilesets(mapKey, map.tilesets, push);
+
+  for (const [fieldName, point] of [
+    ['interiorSpawn', building.interiorSpawn],
+    ['interiorExit', building.interiorExit],
+  ] as const) {
+    if (
+      !isPointSymbolWalkable(
+        map,
+        collisionData,
+        isRecord(point) ? point : {},
+      )
+    ) {
+      push(
+        `buildings.${String(building.id)}.${fieldName}`,
+        `Building '${String(building.id)}' ${fieldName} must be inside interior map '${mapKey}' on a walkable tile.`,
       );
     }
   }

@@ -6,12 +6,13 @@ export const DISTRICT_MAP_DIRECTORY = 'assets/maps';
 export const WORLD_MAP_KEY = 'downtown';
 export const WORLD_MAP_URL = `${DISTRICT_MAP_DIRECTORY}/${WORLD_MAP_KEY}.tmj`;
 
-/** Pure relative URL mapping for a district's Tiled map key. */
-export function getDistrictMapUrl(tilemapKey: string): string {
+/** Pure relative URL mapping for any district or interior Tiled map key. */
+export function getTilemapUrl(tilemapKey: string): string {
   return `${DISTRICT_MAP_DIRECTORY}/${tilemapKey}.tmj`;
 }
 
-export const districtMapUrl = getDistrictMapUrl;
+export const getDistrictMapUrl = getTilemapUrl;
+export const districtMapUrl = getTilemapUrl;
 
 export interface LoadedWorldMap {
   map: Phaser.Tilemaps.Tilemap;
@@ -23,7 +24,7 @@ export interface LoadedWorldMap {
 export function queueWorldMap(
   scene: Phaser.Scene,
   key = WORLD_MAP_KEY,
-  url = getDistrictMapUrl(key),
+  url = getTilemapUrl(key),
 ): void {
   scene.load.tilemapTiledJSON(key, url);
 }
@@ -37,7 +38,26 @@ export function queueDistrictMaps(
   for (const district of districts) {
     if (!district.tilemapKey || queued.has(district.tilemapKey)) continue;
     queued.add(district.tilemapKey);
-    queueWorldMap(scene, district.tilemapKey, getDistrictMapUrl(district.tilemapKey));
+    queueWorldMap(scene, district.tilemapKey, getTilemapUrl(district.tilemapKey));
+  }
+}
+
+/** Queues one relative Tiled map load per unique configured interior map key. */
+export function queueInteriorMaps(
+  scene: Phaser.Scene,
+  buildings: readonly { interiorTilemapKey: string }[],
+): void {
+  const queued = new Set<string>();
+  for (const building of buildings) {
+    if (!building.interiorTilemapKey || queued.has(building.interiorTilemapKey)) {
+      continue;
+    }
+    queued.add(building.interiorTilemapKey);
+    queueWorldMap(
+      scene,
+      building.interiorTilemapKey,
+      getTilemapUrl(building.interiorTilemapKey),
+    );
   }
 }
 

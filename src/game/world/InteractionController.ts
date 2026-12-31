@@ -1,6 +1,6 @@
 import type { WorldMarkerKind } from './map-markers';
 
-export type InteractionTargetType = Exclude<WorldMarkerKind, 'spawn'>;
+export type InteractionTargetType = Exclude<WorldMarkerKind, 'spawn'> | 'exit';
 
 export interface WorldPosition {
   x: number;

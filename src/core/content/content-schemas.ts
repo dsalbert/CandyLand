@@ -1,4 +1,5 @@
 import type {
+  BuildingId,
   ChannelId,
   CityObjectId,
   DialogueNodeId,
@@ -81,6 +82,8 @@ export interface DistrictDefinition {
   interactionIds: InteractionId[];
   /** Interactive city objects placed in this district. */
   cityObjectIds: CityObjectId[];
+  /** Enterable buildings whose exterior doors are placed in this district. */
+  buildingIds: BuildingId[];
 }
 
 export type CityObjectAction = 'inspect' | 'rest';
@@ -92,6 +95,25 @@ export interface CityObjectDefinition {
   prompt: string;
   description: string;
   action: CityObjectAction;
+}
+
+export interface BuildingDefinition {
+  id: BuildingId;
+  name: string;
+  districtId: DistrictId;
+  /** Walkable tile-center interaction point in front of the door; also the exit return point. */
+  exteriorPosition: { x: number; y: number };
+  /** Full exterior interaction prompt, e.g. "E: Enter Sweet Spot Candy Shop". */
+  prompt: string;
+  description: string;
+  interiorTilemapKey: string;
+  interiorBounds: { widthPx: number; heightPx: number };
+  /** Walkable arrival point inside the interior map. */
+  interiorSpawn: { x: number; y: number };
+  /** Walkable exit interaction point inside the interior map. */
+  interiorExit: { x: number; y: number };
+  /** Full interior exit prompt, e.g. "E: Exit to Downtown". */
+  exitPrompt: string;
 }
 
 export interface NpcDefinition {
@@ -270,7 +292,8 @@ export interface ContentDataset {
   charities: CharityDefinition[];
   suppliers: SupplierDefinition[];
   cityObjects: CityObjectDefinition[];
-  /** Map contracts keyed by `DistrictDefinition.tilemapKey`. */
+  buildings: BuildingDefinition[];
+  /** Map contracts keyed by district/building `tilemapKey`. */
   maps: Record<string, TiledMapContract>;
 }
 

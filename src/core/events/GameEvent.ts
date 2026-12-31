@@ -1,4 +1,4 @@
-import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
+import type { BuildingId, ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
 import type { GameClock } from '@core/types/common';
 
 export interface GameStartedEvent {
@@ -205,6 +205,18 @@ export interface DistrictTraveledEvent {
   toDistrictId: DistrictId;
 }
 
+export interface BuildingEnteredEvent {
+  type: 'BuildingEntered';
+  buildingId: BuildingId;
+  districtId: DistrictId;
+}
+
+export interface BuildingExitedEvent {
+  type: 'BuildingExited';
+  buildingId: BuildingId;
+  districtId: DistrictId;
+}
+
 export interface XpGainedEvent {
   type: 'XpGained';
   amount: number;
@@ -260,6 +272,8 @@ export type GameEvent =
   | UpkeepChargedEvent
   | ChannelLockedEvent
   | DistrictTraveledEvent
+  | BuildingEnteredEvent
+  | BuildingExitedEvent
   | XpGainedEvent
   | LevelUpEvent
   | SkillLearnedEvent

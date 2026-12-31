@@ -196,6 +196,24 @@ export function migrateV3ToV4(
   };
 }
 
+/**
+ * Schema 4 -> 5: introduce optional `player.interiorId` for enterable
+ * buildings. Schema 4 states are exterior-only, so state and metadata are
+ * preserved unchanged without adding `interiorId`; malformed fields remain
+ * for post-migration validation to reject.
+ */
+export function migrateV4ToV5(envelope: RawSaveEnvelope): RawSaveEnvelope {
+  const state = isRecord(envelope.state) ? { ...envelope.state } : envelope.state;
+  if (isRecord(state) && isRecord(state.player)) {
+    state.player = { ...state.player };
+  }
+  return {
+    ...envelope,
+    schemaVersion: 5,
+    state,
+  };
+}
+
 export class MigrationRegistry {
   private readonly migrations = new Map<number, EnvelopeMigration>();
 
@@ -263,6 +281,7 @@ export function createDefaultMigrationRegistry(): MigrationRegistry {
   registry.register(1, migrateV1ToV2);
   registry.register(2, migrateV2ToV3);
   registry.register(3, migrateV3ToV4);
+  registry.register(4, migrateV4ToV5);
   return registry;
 }
 

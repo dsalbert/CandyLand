@@ -1,5 +1,6 @@
 import type {
   BalanceConfig,
+  BuildingDefinition,
   CandyDefinition,
   ContentDataset,
   DialogueChoice,
@@ -12,7 +13,10 @@ import type {
 } from '@core/content/content-schemas';
 import type { ContentValidationIssue } from '@core/content/content-errors';
 import { ContentValidationError } from '@core/content/content-errors';
-import { validateDistrictMap } from '@core/content/map-validation';
+import {
+  validateDistrictMap,
+  validateInteriorMap,
+} from '@core/content/map-validation';
 
 type PushIssue = (path: string, message: string) => void;
 
@@ -547,6 +551,8 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
   if (!Array.isArray(dataset.suppliers)) push('suppliers', 'suppliers must be an array.');
   const cityObjects = Array.isArray(dataset.cityObjects) ? dataset.cityObjects : [];
   if (!Array.isArray(dataset.cityObjects)) push('cityObjects', 'cityObjects must be an array.');
+  const buildings = Array.isArray(dataset.buildings) ? dataset.buildings : [];
+  if (!Array.isArray(dataset.buildings)) push('buildings', 'buildings must be an array.');
 
   validateBalance(dataset, push);
 
@@ -756,6 +762,92 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
     if (nonEmptyString(cityObject.id)) cityObjectIds.add(cityObject.id);
   }
 
+  validateUniqueIds(buildings, 'buildings', 'building', push);
+  const buildingIds = new Set<string>();
+  const buildingDistrictById = new Map<string, string>();
+  const districtIds = new Set<string>();
+  for (const district of districts) {
+    if (isRecord(district) && nonEmptyString(district.id)) districtIds.add(district.id);
+  }
+  for (const building of buildings) {
+    if (!isRecord(building)) continue;
+    const path = `buildings.${String(building.id)}`;
+    checkString(building.id, `${path}.id`, 'Building id', push);
+    checkString(building.name, `${path}.name`, 'Building name', push);
+    checkString(building.districtId, `${path}.districtId`, 'Building districtId', push);
+    checkString(building.prompt, `${path}.prompt`, 'Building prompt', push);
+    checkString(
+      building.description,
+      `${path}.description`,
+      'Building description',
+      push,
+    );
+    checkString(
+      building.interiorTilemapKey,
+      `${path}.interiorTilemapKey`,
+      'Building interiorTilemapKey',
+      push,
+    );
+    checkString(building.exitPrompt, `${path}.exitPrompt`, 'Building exitPrompt', push);
+
+    if (
+      !nonEmptyString(building.districtId) ||
+      !districtIds.has(building.districtId)
+    ) {
+      push(
+        `${path}.districtId`,
+        `Building '${String(building.id)}' references unknown district '${String(building.districtId ?? '')}'.`,
+      );
+    }
+    const bounds = isRecord(building.interiorBounds)
+      ? building.interiorBounds
+      : undefined;
+    if (!bounds) {
+      push(`${path}.interiorBounds`, 'Building interiorBounds must be an object.');
+    } else {
+      checkNumberRange(
+        bounds.widthPx,
+        `${path}.interiorBounds.widthPx`,
+        'Building interiorBounds.widthPx',
+        1,
+        undefined,
+        true,
+        push,
+      );
+      checkNumberRange(
+        bounds.heightPx,
+        `${path}.interiorBounds.heightPx`,
+        'Building interiorBounds.heightPx',
+        1,
+        undefined,
+        true,
+        push,
+      );
+    }
+    for (const [field, point] of [
+      ['exteriorPosition', building.exteriorPosition],
+      ['interiorSpawn', building.interiorSpawn],
+      ['interiorExit', building.interiorExit],
+    ] as const) {
+      if (
+        !isRecord(point) ||
+        !isFiniteNumber(point.x) ||
+        !isFiniteNumber(point.y)
+      ) {
+        push(
+          `${path}.${field}`,
+          `Building ${field} must have finite x/y coordinates.`,
+        );
+      }
+    }
+    if (nonEmptyString(building.id)) {
+      buildingIds.add(building.id);
+      if (nonEmptyString(building.districtId)) {
+        buildingDistrictById.set(building.id, building.districtId);
+      }
+    }
+  }
+
   const dialogueTreeIds = new Set<string>();
   for (const tree of dialogueTrees) {
     if (!isRecord(tree)) continue;
@@ -817,6 +909,8 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
 
   validateUniqueIds(districts, 'districts', 'district', push);
   const cityObjectDistricts = new Map<string, string>();
+  const buildingDistricts = new Map<string, string>();
+  const listedBuildings = new Set<string>();
   for (const district of districts) {
     if (!isRecord(district)) continue;
     const path = `districts.${String(district.id)}`;
@@ -916,6 +1010,55 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
         if (nonEmptyString(districtCityObjectId)) seenCityObjects.add(districtCityObjectId);
       }
     }
+    if (!Array.isArray(district.buildingIds)) {
+      push(`${path}.buildingIds`, 'District buildingIds must be an array.');
+    } else {
+      const seenBuildings = new Set<string>();
+      for (const districtBuildingId of district.buildingIds) {
+        if (!nonEmptyString(districtBuildingId) || !buildingIds.has(districtBuildingId)) {
+          push(
+            `${path}.buildingIds`,
+            `District '${String(district.id)}' references unknown building '${String(districtBuildingId)}'.`,
+          );
+        } else if (seenBuildings.has(districtBuildingId)) {
+          push(
+            `${path}.buildingIds`,
+            `District '${String(district.id)}' lists duplicate building '${districtBuildingId}'.`,
+          );
+        } else {
+          const buildingDistrict = buildingDistrictById.get(districtBuildingId);
+          if (
+            buildingDistrict !== undefined &&
+            buildingDistrict !== String(district.id)
+          ) {
+            push(
+              `${path}.buildingIds`,
+              `Building '${districtBuildingId}' belongs to district '${buildingDistrict}', not '${String(district.id)}'.`,
+            );
+          } else {
+            const priorDistrict = buildingDistricts.get(districtBuildingId);
+            if (priorDistrict !== undefined && priorDistrict !== String(district.id)) {
+              push(
+                `${path}.buildingIds`,
+                `Building '${districtBuildingId}' is listed in multiple districts ('${priorDistrict}' and '${String(district.id)}').`,
+              );
+            } else {
+              buildingDistricts.set(districtBuildingId, String(district.id));
+              listedBuildings.add(districtBuildingId);
+            }
+          }
+        }
+        if (nonEmptyString(districtBuildingId)) seenBuildings.add(districtBuildingId);
+      }
+    }
+  }
+  for (const [buildingId, districtId] of buildingDistrictById) {
+    if (!listedBuildings.has(buildingId)) {
+      push(
+        `buildings.${buildingId}.districtId`,
+        `Building '${buildingId}' must be listed in district '${districtId}'.buildingIds.`,
+      );
+    }
   }
 
   const initial = isRecord(dataset.balance) ? dataset.balance.initial : undefined;
@@ -946,6 +1089,18 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
         );
       } else {
         validateDistrictMap(dataset, district as DistrictDefinition, map, push);
+      }
+    }
+    for (const building of buildings) {
+      if (!isRecord(building) || !nonEmptyString(building.interiorTilemapKey)) continue;
+      const map = maps[building.interiorTilemapKey];
+      if (!map) {
+        push(
+          `maps.${building.interiorTilemapKey}`,
+          `Building '${String(building.id)}' references missing interior map '${building.interiorTilemapKey}'.`,
+        );
+      } else {
+        validateInteriorMap(building as unknown as BuildingDefinition, map, push);
       }
     }
   }

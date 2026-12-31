@@ -30,10 +30,10 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
-    expect(CONTENT_VERSION).toBe('1.5.0');
+    expect(CONTENT_VERSION).toBe('1.6.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
-    expect(registry.version).toBe('1.5.0');
+    expect(registry.version).toBe('1.6.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
@@ -92,6 +92,7 @@ describe('content dataset and registry', () => {
         'uptown-garden-fountain',
         'uptown-civic-clock',
       ],
+      buildingIds: ['uptown-confectionery', 'uptown-marble-gallery'],
     });
     expect(registry.getSupplier(interactionId('candy-wholesaler'))).toMatchObject({
       unitCost: 2,

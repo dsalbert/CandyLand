@@ -1,4 +1,4 @@
-import type { ChannelId, DistrictId, ItemId, NpcId, SkillId } from '@core/types/ids';
+import type { BuildingId, ChannelId, DistrictId, ItemId, NpcId, SkillId } from '@core/types/ids';
 import type { Facing, GameClock, GameStatus, RngState } from '@core/types/common';
 
 export interface PlayerStats {
@@ -9,6 +9,8 @@ export interface PlayerStats {
 
 export interface PlayerState {
   districtId: DistrictId;
+  /** Present iff the player is inside an enterable building; districtId stays the exterior district. */
+  interiorId?: BuildingId;
   /** World pixels in map coordinates; anchor is bottom-center (feet). */
   x: number;
   y: number;

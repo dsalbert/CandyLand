@@ -1,4 +1,4 @@
-import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
+import type { BuildingId, ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
 import type { Facing } from '@core/types/common';
 
 export interface SellCandyCommand {
@@ -55,6 +55,15 @@ export interface TravelToDistrictCommand {
   districtId: DistrictId;
 }
 
+export interface EnterBuildingCommand {
+  type: 'ENTER_BUILDING';
+  buildingId: BuildingId;
+}
+
+export interface ExitBuildingCommand {
+  type: 'EXIT_BUILDING';
+}
+
 export interface UnlockChannelCommand {
   type: 'UNLOCK_CHANNEL';
   channelId: ChannelId;
@@ -91,6 +100,8 @@ export type DomainCommand =
   | ServeJailTimeCommand
   | RestOrAdvanceTimeCommand
   | TravelToDistrictCommand
+  | EnterBuildingCommand
+  | ExitBuildingCommand
   | UnlockChannelCommand
   | RunPassiveSaleCommand;
 
@@ -124,6 +135,8 @@ export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'SERVE_JAIL_TIME',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
+  'ENTER_BUILDING',
+  'EXIT_BUILDING',
   'UNLOCK_CHANNEL',
   'RUN_PASSIVE_SALE',
 ];

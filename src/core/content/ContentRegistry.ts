@@ -1,5 +1,6 @@
 import type {
   BalanceConfig,
+  BuildingDefinition,
   CandyDefinition,
   CharityDefinition,
   CityObjectDefinition,
@@ -15,6 +16,7 @@ import type {
   MapLayerContract,
 } from '@core/content/content-schemas';
 import type {
+  BuildingId,
   ChannelId,
   CityObjectId,
   DialogueTreeId,
@@ -49,6 +51,7 @@ export class ContentRegistry {
   private readonly charitiesById: ReadonlyMap<InteractionId, CharityDefinition>;
   private readonly suppliersById: ReadonlyMap<InteractionId, SupplierDefinition>;
   private readonly cityObjectsById: ReadonlyMap<CityObjectId, CityObjectDefinition>;
+  private readonly buildingsById: ReadonlyMap<BuildingId, BuildingDefinition>;
   private readonly collisionByTilemapKey: ReadonlyMap<string, CollisionGrid>;
   private readonly mapsByTilemapKey: ReadonlyMap<string, TiledMapContract>;
 
@@ -68,6 +71,9 @@ export class ContentRegistry {
     this.suppliersById = new Map(dataset.suppliers.map((supplier) => [supplier.id, supplier]));
     this.cityObjectsById = new Map(
       dataset.cityObjects.map((cityObject) => [cityObject.id, cityObject]),
+    );
+    this.buildingsById = new Map(
+      dataset.buildings.map((building) => [building.id, building]),
     );
     this.mapsByTilemapKey = new Map(Object.entries(dataset.maps));
     const collision = new Map<string, CollisionGrid>();
@@ -148,6 +154,12 @@ export class ContentRegistry {
     return value;
   }
 
+  getBuilding(id: BuildingId): BuildingDefinition {
+    const value = this.buildingsById.get(id);
+    if (!value) throw new ContentNotFoundError('building', id);
+    return value;
+  }
+
   hasItem(id: string): boolean {
     return this.itemsById.has(id as ItemId);
   }
@@ -183,6 +195,10 @@ export class ContentRegistry {
 
   hasCityObject(id: string): boolean {
     return this.cityObjectsById.has(id as CityObjectId);
+  }
+
+  hasBuilding(id: string): boolean {
+    return this.buildingsById.has(id as BuildingId);
   }
 
   hasInteraction(id: string): boolean {
@@ -221,6 +237,10 @@ export class ContentRegistry {
     return [...this.cityObjectsById.values()];
   }
 
+  listBuildings(): readonly BuildingDefinition[] {
+    return [...this.buildingsById.values()];
+  }
+
   listDialogueTrees(): readonly DialogueTreeDefinition[] {
     return [...this.dialogueTreesById.values()];
   }
@@ -234,21 +254,40 @@ export class ContentRegistry {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     const district = this.districtsById.get(districtId);
     if (!district) return false;
-    const bounds = district.bounds;
-    if (
-      x < 0 ||
-      y < 0 ||
-      x >= bounds.widthPx ||
-      y >= bounds.heightPx
-    ) {
-      return false;
-    }
-    const grid = this.collisionByTilemapKey.get(district.tilemapKey);
+    return this.isWalkableOnTilemap(
+      district.tilemapKey,
+      district.bounds.widthPx,
+      district.bounds.heightPx,
+      x,
+      y,
+    );
+  }
+
+  /** Backed by the validated Tiled collision layer for an interior map. */
+  isWalkableInBuilding(buildingId: BuildingId, x: number, y: number): boolean {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const building = this.buildingsById.get(buildingId);
+    if (!building) return false;
+    return this.isWalkableOnTilemap(
+      building.interiorTilemapKey,
+      building.interiorBounds.widthPx,
+      building.interiorBounds.heightPx,
+      x,
+      y,
+    );
+  }
+
+  private isWalkableOnTilemap(
+    tilemapKey: string,
+    widthPx: number,
+    heightPx: number,
+    x: number,
+    y: number,
+  ): boolean {
+    if (x < 0 || y < 0 || x >= widthPx || y >= heightPx) return false;
+    const grid = this.collisionByTilemapKey.get(tilemapKey);
     if (!grid) return false;
-    if (
-      x >= grid.width * grid.tileWidth ||
-      y >= grid.height * grid.tileHeight
-    ) {
+    if (x >= grid.width * grid.tileWidth || y >= grid.height * grid.tileHeight) {
       return false;
     }
     const tileX = Math.floor(x / grid.tileWidth);

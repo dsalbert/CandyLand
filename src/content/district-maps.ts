@@ -2450,6 +2450,38 @@ export const downtownMapContract: TiledMapContract = {
               "value": "downtown-plaza-clock"
             }
           ]
+        },
+        {
+          "id": 9,
+          "name": "downtown-sweet-spot",
+          "type": "building",
+          "x": 104,
+          "y": 88,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-sweet-spot"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "downtown-civic-hall",
+          "type": "building",
+          "x": 600,
+          "y": 360,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-civic-hall"
+            }
+          ]
         }
       ],
       "visible": true
@@ -5752,6 +5784,38 @@ export const uptownMapContract: TiledMapContract = {
               "name": "contentId",
               "type": "string",
               "value": "uptown-civic-clock"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "uptown-confectionery",
+          "type": "building",
+          "x": 488,
+          "y": 264,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-confectionery"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "uptown-marble-gallery",
+          "type": "building",
+          "x": 72,
+          "y": 424,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-marble-gallery"
             }
           ]
         }

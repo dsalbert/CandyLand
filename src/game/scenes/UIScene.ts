@@ -6,11 +6,13 @@ import { isPlaytimeActive } from '@core/save/playtime';
 import { SaveStorageError } from '@core/save/errors';
 import type { SaveSlotId } from '@core/state/SaveEnvelope';
 import {
+  buildingId as makeBuildingId,
   channelId as makeChannelId,
   cityObjectId as makeCityObjectId,
   interactionId,
   itemId,
   npcId as makeNpcId,
+  type BuildingId,
   type ChannelId,
   type CityObjectId,
   type DistrictId,
@@ -411,8 +413,31 @@ export class UIScene extends Phaser.Scene {
       case 'object':
         this.openCityObjectScreen(makeCityObjectId(activation.targetId));
         break;
+      case 'building':
+        void this.enterBuilding(makeBuildingId(activation.targetId));
+        break;
+      case 'exit':
+        void this.exitBuilding();
+        break;
       default:
         break;
+    }
+  }
+
+  private async enterBuilding(buildingId: BuildingId): Promise<void> {
+    const result = await this.dispatchDomain({
+      type: 'ENTER_BUILDING',
+      buildingId,
+    });
+    if (result.error) {
+      this.enqueueToast(result.error.message, 'error');
+    }
+  }
+
+  private async exitBuilding(): Promise<void> {
+    const result = await this.dispatchDomain({ type: 'EXIT_BUILDING' });
+    if (result.error) {
+      this.enqueueToast(result.error.message, 'error');
     }
   }
 
@@ -1008,6 +1033,22 @@ export class UIScene extends Phaser.Scene {
           'success',
         );
         this.audio.playConfirm();
+        break;
+      }
+      case 'BuildingEntered': {
+        const building = this.content.hasBuilding(event.buildingId)
+          ? this.content.getBuilding(event.buildingId).name
+          : String(event.buildingId);
+        this.enqueueToast(`Entered ${building}.`, 'info');
+        this.audio.playConfirm();
+        break;
+      }
+      case 'BuildingExited': {
+        const building = this.content.hasBuilding(event.buildingId)
+          ? this.content.getBuilding(event.buildingId).name
+          : String(event.buildingId);
+        this.enqueueToast(`Left ${building}.`, 'info');
+        this.audio.playCancel();
         break;
       }
       default:

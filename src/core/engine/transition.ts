@@ -5,6 +5,8 @@ import type {
   BuyCandyStockCommand,
   Command,
   DonateCharityCommand,
+  EnterBuildingCommand,
+  ExitBuildingCommand,
   LearnSkillCommand,
   OfferBribeCommand,
   PayBailCommand,
@@ -39,6 +41,10 @@ import { learnSkillHandler } from '@core/systems/progression-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
 import { travelToDistrictHandler } from '@core/systems/travel-system';
+import {
+  enterBuildingHandler,
+  exitBuildingHandler,
+} from '@core/systems/building-system';
 import { runPassiveSaleHandler } from '@core/systems/passive-sales-system';
 import {
   advanceStateClock,
@@ -61,6 +67,8 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
   'SERVE_JAIL_TIME',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
+  'ENTER_BUILDING',
+  'EXIT_BUILDING',
   'UNLOCK_CHANNEL',
   'RUN_PASSIVE_SALE',
   'SYNC_PLAYER_TRANSFORM',
@@ -210,6 +218,12 @@ export function transition(
       break;
     case 'TRAVEL_TO_DISTRICT':
       result = travelToDistrictHandler(state, command as TravelToDistrictCommand, content);
+      break;
+    case 'ENTER_BUILDING':
+      result = enterBuildingHandler(state, command as EnterBuildingCommand, content);
+      break;
+    case 'EXIT_BUILDING':
+      result = exitBuildingHandler(state, command as ExitBuildingCommand, content);
       break;
     case 'UNLOCK_CHANNEL':
       result = unlockChannelHandler(state, command as UnlockChannelCommand, content);

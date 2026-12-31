@@ -186,6 +186,137 @@ function paintBuilding(canvas, options) {
   }
 }
 
+function createInterior(width, height, options) {
+  const { floor, wall, accent, doorX, decorate } = options;
+  const canvas = createCanvas(width, height, []);
+  canvas.fill(0, 0, width - 1, height - 1, wall, true);
+  canvas.fill(1, 1, width - 2, height - 2, floor, false);
+  for (let x = 1; x <= width - 2; x += 1) {
+    canvas.setGround(x, 1, accent);
+    canvas.setGround(x, height - 2, accent);
+  }
+  for (let y = 1; y <= height - 2; y += 1) {
+    canvas.setGround(1, y, accent);
+    canvas.setGround(width - 2, y, accent);
+  }
+  canvas.setTile(doorX, height - 1, G.brickDoor, true);
+  decorate?.(canvas);
+  return canvas;
+}
+
+function buildSweetSpotInterior() {
+  return createInterior(10, 7, {
+    floor: G.checkerFloor,
+    wall: G.brick,
+    accent: G.goldTrim,
+    doorX: 5,
+    decorate(canvas) {
+      for (const [x, y] of [
+        [2, 2],
+        [3, 2],
+        [6, 2],
+        [7, 2],
+      ]) {
+        canvas.prop(x, y, G.candyShelf, true);
+      }
+      for (const [x, y] of [
+        [2, 4],
+        [3, 4],
+        [6, 4],
+        [7, 4],
+      ]) {
+        canvas.prop(x, y, G.counter, true);
+      }
+      canvas.setGround(5, 2, G.carpet);
+      canvas.setGround(5, 4, G.carpet);
+    },
+  });
+}
+
+function buildDowntownCivicHallInterior() {
+  return createInterior(12, 8, {
+    floor: G.checkerFloor,
+    wall: G.marble,
+    accent: G.goldTrim,
+    doorX: 6,
+    decorate(canvas) {
+      for (let y = 1; y <= 6; y += 1) {
+        canvas.setGround(6, y, G.carpet);
+      }
+      for (const [x, y] of [
+        [2, 2],
+        [9, 2],
+        [2, 5],
+        [9, 5],
+      ]) {
+        canvas.prop(x, y, G.goldTrim, true);
+      }
+      canvas.prop(3, 2, G.bench, true);
+      canvas.prop(8, 2, G.bench, true);
+      canvas.prop(3, 5, G.banner, true);
+      canvas.prop(8, 5, G.banner, true);
+    },
+  });
+}
+
+function buildUptownConfectioneryInterior() {
+  return createInterior(10, 8, {
+    floor: G.candyFloor,
+    wall: G.marble,
+    accent: G.goldTrim,
+    doorX: 5,
+    decorate(canvas) {
+      for (const [x, y] of [
+        [2, 2],
+        [3, 2],
+        [6, 2],
+        [7, 2],
+      ]) {
+        canvas.prop(x, y, G.candyShelf, true);
+      }
+      for (const [x, y] of [
+        [2, 5],
+        [3, 5],
+        [6, 5],
+        [7, 5],
+      ]) {
+        canvas.prop(x, y, G.counter, true);
+      }
+      canvas.setGround(5, 4, G.marbleHeart);
+      canvas.setGround(5, 6, G.carpet);
+    },
+  });
+}
+
+function buildUptownMarbleGalleryInterior() {
+  return createInterior(12, 7, {
+    floor: G.marble,
+    wall: G.goldTrim,
+    accent: G.goldTrim,
+    doorX: 6,
+    decorate(canvas) {
+      for (const [x, y] of [
+        [2, 2],
+        [3, 2],
+        [8, 2],
+        [9, 2],
+      ]) {
+        canvas.prop(x, y, G.marbleHeart, true);
+      }
+      for (const [x, y] of [
+        [2, 4],
+        [9, 4],
+      ]) {
+        canvas.prop(x, y, G.star, true);
+      }
+      canvas.setGround(6, 1, G.carpet);
+      canvas.setGround(6, 2, G.carpet);
+      canvas.setGround(6, 3, G.carpet);
+      canvas.setGround(6, 4, G.carpet);
+    },
+  });
+}
+
 function decorateRoads(canvas, { horizontalRoads, verticalRoads }) {
   for (let y = 0; y < canvas.height; y += 1) {
     for (let x = 0; x < canvas.width; x += 1) {
@@ -345,6 +476,22 @@ function buildDowntown() {
       23 * TILE_SIZE + 8,
       10 * TILE_SIZE + 8,
       'downtown-plaza-clock',
+    ),
+    makeMapObject(
+      9,
+      'downtown-sweet-spot',
+      'building',
+      6 * TILE_SIZE + 8,
+      5 * TILE_SIZE + 8,
+      'downtown-sweet-spot',
+    ),
+    makeMapObject(
+      10,
+      'downtown-civic-hall',
+      'building',
+      37 * TILE_SIZE + 8,
+      22 * TILE_SIZE + 8,
+      'downtown-civic-hall',
     ),
   ]);
 
@@ -542,6 +689,22 @@ function buildUptown() {
       27 * TILE_SIZE + 8,
       'uptown-civic-clock',
     ),
+    makeMapObject(
+      9,
+      'uptown-confectionery',
+      'building',
+      30 * TILE_SIZE + 8,
+      16 * TILE_SIZE + 8,
+      'uptown-confectionery',
+    ),
+    makeMapObject(
+      10,
+      'uptown-marble-gallery',
+      'building',
+      4 * TILE_SIZE + 8,
+      26 * TILE_SIZE + 8,
+      'uptown-marble-gallery',
+    ),
   ]);
 
   const colBlocks = [
@@ -709,6 +872,28 @@ function writeOutputs() {
   mkdirSync(mapsDir, { recursive: true });
   const downtown = buildDowntown();
   const uptown = buildUptown();
+  const interiors = [
+    {
+      key: 'sweet-spot-candy-shop-interior',
+      exportName: 'sweetSpotCandyShopInteriorMapContract',
+      canvas: buildSweetSpotInterior(),
+    },
+    {
+      key: 'downtown-civic-hall-interior',
+      exportName: 'downtownCivicHallInteriorMapContract',
+      canvas: buildDowntownCivicHallInterior(),
+    },
+    {
+      key: 'uptown-confectionery-interior',
+      exportName: 'uptownConfectioneryInteriorMapContract',
+      canvas: buildUptownConfectioneryInterior(),
+    },
+    {
+      key: 'uptown-marble-gallery-interior',
+      exportName: 'uptownMarbleGalleryInteriorMapContract',
+      canvas: buildUptownMarbleGalleryInterior(),
+    },
+  ];
   writeFileSync(
     resolve(mapsDir, 'downtown.tmj'),
     `${JSON.stringify(toTiledMap(downtown), null, 2)}\n`,
@@ -717,6 +902,12 @@ function writeOutputs() {
     resolve(mapsDir, 'uptown.tmj'),
     `${JSON.stringify(toTiledMap(uptown), null, 2)}\n`,
   );
+  for (const interior of interiors) {
+    writeFileSync(
+      resolve(mapsDir, `${interior.key}.tmj`),
+      `${JSON.stringify(toTiledMap(interior.canvas), null, 2)}\n`,
+    );
+  }
   const ts = `import type { TiledMapContract } from '@core/content/content-schemas';
 
 export const downtownMapContract: TiledMapContract = ${JSON.stringify(
@@ -732,8 +923,30 @@ export const uptownMapContract: TiledMapContract = ${JSON.stringify(
   )};
 `;
   writeFileSync(resolve(process.cwd(), 'src/content/district-maps.ts'), ts);
+  const interiorTs = `import type { TiledMapContract } from '@core/content/content-schemas';
+
+${interiors
+  .map(
+    (interior) =>
+      `export const ${interior.exportName}: TiledMapContract = ${JSON.stringify(
+        toContractMap(interior.canvas),
+        null,
+        2,
+      )};`,
+  )
+  .join('\n\n')}
+
+export const buildingMapContracts: Record<string, TiledMapContract> = {
+${interiors
+  .map((interior) => `  '${interior.key}': ${interior.exportName},`)
+  .join('\n')}
+};
+`;
+  writeFileSync(resolve(process.cwd(), 'src/content/building-maps.ts'), interiorTs);
   console.log(
-    `Generated maps: downtown ${downtown.width}x${downtown.height}, uptown ${uptown.width}x${uptown.height}`,
+    `Generated maps: downtown ${downtown.width}x${downtown.height}, uptown ${uptown.width}x${uptown.height}, interiors ${interiors
+      .map((interior) => `${interior.key} ${interior.canvas.width}x${interior.canvas.height}`)
+      .join(', ')}`,
   );
 }
 

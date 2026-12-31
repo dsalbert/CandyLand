@@ -124,12 +124,12 @@ describe('passive channel integration flows', () => {
     });
     const autosave = await storage.read('autosave');
     expect(autosave?.state).toEqual(ordered.state);
-    expect(autosave?.schemaVersion).toBe(4);
+    expect(autosave?.schemaVersion).toBe(5);
     expect(autosave?.contentVersion).toBe(content.version);
-    expect(autosave?.contentVersion).toBe('1.5.0');
+    expect(autosave?.contentVersion).toBe('1.6.0');
 
     const saved = await session.save('slot-2');
-    expect(saved.envelope.schemaVersion).toBe(4);
+    expect(saved.envelope.schemaVersion).toBe(5);
     const loader = createSession(storage);
     const loaded = await loader.session.load('slot-2');
     expect(loaded.state).toEqual(ordered.state);

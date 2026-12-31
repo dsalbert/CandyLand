@@ -12,6 +12,7 @@ import {
   migrateV1ToV2,
   migrateV2ToV3,
   migrateV3ToV4,
+  migrateV4ToV5,
   npcId,
   parseEnvelope,
   serializeEnvelope,
@@ -227,6 +228,7 @@ describe('save export and import', () => {
     migrations.register(1, migrateV1ToV2);
     migrations.register(2, migrateV2ToV3);
     migrations.register(3, migrateV3ToV4);
+    migrations.register(4, migrateV4ToV5);
     const { manager } = createManager(new InMemorySaveStorage(), migrations);
     const imported = await manager.importSave(JSON.stringify(oldEnvelope), 'slot-2');
     expect(imported.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
@@ -248,7 +250,7 @@ describe('save export and import', () => {
     const existing = await manager.save('slot-3', createTestState('existing', content));
     expect(existing.slotId).toBe('slot-3');
     const imported = await manager.importSave(fixtureRaw, 'slot-3');
-    expect(imported.schemaVersion).toBe(4);
+    expect(imported.schemaVersion).toBe(5);
     expect(imported.slotId).toBe('slot-3');
     expect(imported.saveId).toBe('save-legacy-v1');
     expect(imported.savedAt).toBe('2026-06-01T10:00:00.000Z');
@@ -296,7 +298,7 @@ describe('save export and import', () => {
     const { manager } = createManager(storage);
 
     const imported = await manager.importSave(legacyRaw, 'slot-2');
-    expect(imported.schemaVersion).toBe(4);
+    expect(imported.schemaVersion).toBe(5);
     expect(imported.contentVersion).toBe('1.3.0');
     expect(imported.slotId).toBe('slot-2');
     expect(imported.state.status).toBe('jailed');
@@ -308,7 +310,7 @@ describe('save export and import', () => {
 
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(3);
-    expect(loaded.envelope.schemaVersion).toBe(4);
+    expect(loaded.envelope.schemaVersion).toBe(5);
     expect(loaded.state).toEqual(imported.state);
     expect(storage.getRaw('slot-1')).toBe(legacyRaw);
 
@@ -325,7 +327,7 @@ describe('save export and import', () => {
     const savedRaw = storage.getRaw('slot-3');
     expect(savedRaw).toBeDefined();
     expect(JSON.parse(savedRaw!) as { schemaVersion: number }).toMatchObject({
-      schemaVersion: 4,
+      schemaVersion: 5,
     });
     expect(storage.getRaw('slot-1')).toBe(legacyRaw);
   });
@@ -479,7 +481,7 @@ describe('GameSession load and active-session export', () => {
     expect(envelope.contentVersion).toBe(CONTENT_VERSION);
     expect(content.version).toBe(CONTENT_VERSION);
     expect(envelope.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(envelope.schemaVersion).toBe(4);
+    expect(envelope.schemaVersion).toBe(5);
     expect(envelope.state).toEqual(state);
     expect(envelope.playtimeMs).toBe(0);
   });

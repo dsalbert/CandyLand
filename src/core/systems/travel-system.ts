@@ -42,6 +42,7 @@ export function travelToDistrictHandler(
   const fromDistrictId = state.player.districtId;
   const next = cloneGameState(state);
   next.player.districtId = target.id;
+  delete next.player.interiorId;
   next.player.x = target.spawnPoint.x;
   next.player.y = target.spawnPoint.y;
   next.player.facing = 'down';

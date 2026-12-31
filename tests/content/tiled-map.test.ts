@@ -143,6 +143,8 @@ describe('shipped downtown.tmj map', () => {
       { type: 'object', contentId: 'downtown-park-bench' },
       { type: 'object', contentId: 'downtown-plaza-fountain' },
       { type: 'object', contentId: 'downtown-plaza-clock' },
+      { type: 'building', contentId: 'downtown-sweet-spot' },
+      { type: 'building', contentId: 'downtown-civic-hall' },
     ]);
   });
 
@@ -290,6 +292,8 @@ describe('shipped uptown.tmj map and two-district validation', () => {
       { type: 'object', contentId: 'uptown-pond-bench' },
       { type: 'object', contentId: 'uptown-garden-fountain' },
       { type: 'object', contentId: 'uptown-civic-clock' },
+      { type: 'building', contentId: 'uptown-confectionery' },
+      { type: 'building', contentId: 'uptown-marble-gallery' },
     ]);
 
     const registry = new ContentRegistry(datasetWithDistrictMap('uptown', map));

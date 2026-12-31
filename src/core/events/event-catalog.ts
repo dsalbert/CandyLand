@@ -29,6 +29,8 @@ export const GAME_EVENT_TYPES: readonly GameEventType[] = [
   'UpkeepCharged',
   'ChannelLocked',
   'DistrictTraveled',
+  'BuildingEntered',
+  'BuildingExited',
   'XpGained',
   'LevelUp',
   'SkillLearned',

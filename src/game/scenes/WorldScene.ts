@@ -1,13 +1,19 @@
 import Phaser from 'phaser';
 import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type { GameState } from '@core/state/GameState';
-import type { DistrictId } from '@core/types/ids';
+import type { BuildingId, DistrictId } from '@core/types/ids';
 import { GameStore } from '../GameStore';
 import { PhaserEventBridge } from '../PhaserEventBridge';
 import { getGameContext } from '../gameContext';
 import type { InputMap } from '../input/InputMap';
 import type { WorldInputState } from '../WorldInputState';
-import { buildDistrictWorld } from '../world/district-world';
+import type { CollisionLayers } from '../world/CollisionLayers';
+import {
+  buildDistrictWorld,
+  type DistrictEntity,
+} from '../world/district-world';
+import type { InteractionTarget } from '../world/InteractionController';
+import { buildInteriorWorld } from '../world/interior-world';
 import { InteractionController } from '../world/InteractionController';
 import { createWorldMap, type LoadedWorldMap } from '../world/MapLoader';
 import { PlayerController } from '../world/PlayerController';
@@ -32,6 +38,7 @@ export class WorldScene extends Phaser.Scene {
   private loadedMap: LoadedWorldMap | undefined;
   private entitySprites: Phaser.GameObjects.Image[] = [];
   private activeDistrictId: DistrictId | undefined;
+  private activeInteriorId: BuildingId | undefined;
   private syncAccumulatorMs = 0;
   private unsubscribeBridge: (() => void) | undefined;
   private unsubscribeWorldInput: (() => void) | undefined;
@@ -53,7 +60,7 @@ export class WorldScene extends Phaser.Scene {
     this.bridge.setInputBlocked(this.worldInput.isBlocked());
     this.cameras.main.setZoom(2);
 
-    this.loadDistrict(this.store.getState());
+    this.loadLocation(this.store.getState());
 
     this.events.on('resume', this.handleResume, this);
     this.events.once('shutdown', this.handleShutdown);
@@ -86,6 +93,7 @@ export class WorldScene extends Phaser.Scene {
       this.loadedMap = undefined;
       this.entitySprites = [];
       this.activeDistrictId = undefined;
+      this.activeInteriorId = undefined;
       this.lastPromptText = '';
     }
   };
@@ -108,6 +116,7 @@ export class WorldScene extends Phaser.Scene {
       this.playerController = undefined;
       this.interactionController = undefined;
       this.activeDistrictId = undefined;
+      this.activeInteriorId = undefined;
       if (this.lastPromptText !== '' && this.bridge) {
         this.lastPromptText = '';
         this.bridge.emitPromptChanged('');
@@ -115,16 +124,42 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private loadDistrict(state: GameState): void {
+  private loadLocation(state: GameState): void {
     this.disposeDistrict();
-    const world = buildDistrictWorld(this.content, state.player.districtId);
-    const district = world.district;
-    this.activeDistrictId = district.id;
+    let mapKey: string;
+    let bounds: { widthPx: number; heightPx: number };
+    let collisions: CollisionLayers;
+    let targets: InteractionTarget[];
+    let entities: DistrictEntity[] = [];
+    let defaultRadius: number;
 
-    this.loadedMap = createWorldMap(this, district.tilemapKey);
+    if (state.player.interiorId !== undefined) {
+      const interior = buildInteriorWorld(this.content, state.player.interiorId);
+      this.activeDistrictId = interior.building.districtId;
+      this.activeInteriorId = interior.building.id;
+      mapKey = interior.building.interiorTilemapKey;
+      bounds = interior.building.interiorBounds;
+      collisions = interior.collisions;
+      targets = interior.targets;
+      defaultRadius = this.content.getDistrict(
+        interior.building.districtId,
+      ).interactionRadiusPx;
+    } else {
+      const world = buildDistrictWorld(this.content, state.player.districtId);
+      this.activeDistrictId = world.district.id;
+      this.activeInteriorId = undefined;
+      mapKey = world.district.tilemapKey;
+      bounds = world.district.bounds;
+      collisions = world.collisions;
+      targets = world.targets;
+      entities = world.entities;
+      defaultRadius = world.district.interactionRadiusPx;
+    }
+
+    this.loadedMap = createWorldMap(this, mapKey);
 
     const camera = this.cameras.main;
-    camera.setBounds(0, 0, district.bounds.widthPx, district.bounds.heightPx);
+    camera.setBounds(0, 0, bounds.widthPx, bounds.heightPx);
     camera.setZoom(2);
 
     this.playerSprite = this.add
@@ -134,7 +169,7 @@ export class WorldScene extends Phaser.Scene {
       .setDepth(state.player.y);
     this.entitySprites = [];
 
-    for (const entity of world.entities) {
+    for (const entity of entities) {
       let textureKey: string;
       if (entity.kind === 'npc') {
         textureKey =
@@ -157,12 +192,12 @@ export class WorldScene extends Phaser.Scene {
       x: state.player.x,
       y: state.player.y,
       facing: state.player.facing,
-      isWalkable: (x, y) => world.collisions.isWalkable(x, y),
+      isWalkable: (x, y) => collisions.isWalkable(x, y),
     });
 
     this.interactionController = new InteractionController({
-      targets: world.targets,
-      defaultRadius: district.interactionRadiusPx,
+      targets,
+      defaultRadius,
       beforeActivate: () => {
         this.store.flushPlayerTransform();
       },
@@ -198,17 +233,18 @@ export class WorldScene extends Phaser.Scene {
     return activation !== null;
   }
 
-  /** Re-synchronizes the active district view after new/load/travel. */
+  /** Re-synchronizes the active district/interior view after new/load/travel or enter/exit. */
   syncFromState(): void {
     if (!this.store || !this.content) return;
     const state = this.store.getState();
     if (
       this.activeDistrictId !== state.player.districtId ||
+      this.activeInteriorId !== state.player.interiorId ||
       !this.playerController ||
       !this.playerSprite ||
       !this.interactionController
     ) {
-      this.loadDistrict(state);
+      this.loadLocation(state);
       return;
     }
     const player = state.player;
@@ -241,8 +277,11 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const state = this.store.getState();
-    if (state.player.districtId !== this.activeDistrictId) {
-      this.loadDistrict(state);
+    if (
+      state.player.districtId !== this.activeDistrictId ||
+      state.player.interiorId !== this.activeInteriorId
+    ) {
+      this.loadLocation(state);
       return;
     }
     const statusBlocked = state.status !== 'playing';
