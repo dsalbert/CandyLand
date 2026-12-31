@@ -1,8 +1,4 @@
-import type {
-  CandyDefinition,
-  ContentDataset,
-  TiledMapContract,
-} from '@core/content/content-schemas';
+import type { CandyDefinition, ContentDataset } from '@core/content/content-schemas';
 import {
   channelId,
   dialogueNodeId,
@@ -14,217 +10,12 @@ import {
   skillId,
 } from '@core/types/ids';
 import { CONTENT_VERSION } from './content-version';
+import {
+  downtownMapContract,
+  uptownMapContract,
+} from './district-maps';
 
-const MAP_WIDTH = 20;
-const MAP_HEIGHT = 12;
-const TILE_SIZE = 16;
-const UPTOWN_MAP_WIDTH = 24;
-const UPTOWN_MAP_HEIGHT = 14;
-
-export const downtownMapContract: TiledMapContract = {
-  type: 'map',
-  orientation: 'orthogonal',
-  infinite: false,
-  renderorder: 'right-down',
-  width: MAP_WIDTH,
-  height: MAP_HEIGHT,
-  tilewidth: TILE_SIZE,
-  tileheight: TILE_SIZE,
-  layers: [
-    {
-      id: 1,
-      name: 'ground',
-      type: 'tilelayer',
-      width: MAP_WIDTH,
-      height: MAP_HEIGHT,
-      data: Array.from({ length: MAP_WIDTH * MAP_HEIGHT }, (_, index) => {
-        const x = index % MAP_WIDTH;
-        const y = Math.floor(index / MAP_WIDTH);
-        const isSidewalkRow = y === 2 || y === 3 || y === 6 || y === 7 || y === 10;
-        return isSidewalkRow && x >= 2 && x <= 17 ? 2 : 1;
-      }),
-      visible: true,
-    },
-    {
-      id: 2,
-      name: 'collision',
-      type: 'tilelayer',
-      width: MAP_WIDTH,
-      height: MAP_HEIGHT,
-      data: Array.from({ length: MAP_WIDTH * MAP_HEIGHT }, (_, index) => {
-        const x = index % MAP_WIDTH;
-        const y = Math.floor(index / MAP_WIDTH);
-        return (x === 1 && y === 1) || (x === 18 && y === 10) ? 1 : 0;
-      }),
-      visible: true,
-    },
-    {
-      id: 3,
-      name: 'objects',
-      type: 'objectgroup',
-      objects: [
-        {
-          id: 1,
-          name: 'spawn',
-          type: 'spawn',
-          x: 80,
-          y: 96,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'downtown' }],
-        },
-        {
-          id: 2,
-          name: 'mara',
-          type: 'npc',
-          x: 112,
-          y: 96,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'mara' }],
-        },
-        {
-          id: 3,
-          name: 'candy-wholesaler',
-          type: 'supplier',
-          x: 160,
-          y: 96,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'candy-wholesaler' }],
-        },
-        {
-          id: 4,
-          name: 'city-charity',
-          type: 'charity',
-          x: 208,
-          y: 96,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'city-charity' }],
-        },
-      ],
-    },
-  ],
-  tilesets: [
-    {
-      firstgid: 1,
-      name: 'tileset-16',
-      tilewidth: 16,
-      tileheight: 16,
-      margin: 0,
-      spacing: 0,
-      tilecount: 64,
-      columns: 8,
-      image: 'assets/tilesets/tileset-16.png',
-      imagewidth: 128,
-      imageheight: 128,
-    },
-  ],
-};
-
-export const uptownMapContract: TiledMapContract = {
-  type: 'map',
-  orientation: 'orthogonal',
-  infinite: false,
-  renderorder: 'right-down',
-  width: UPTOWN_MAP_WIDTH,
-  height: UPTOWN_MAP_HEIGHT,
-  tilewidth: TILE_SIZE,
-  tileheight: TILE_SIZE,
-  layers: [
-    {
-      id: 1,
-      name: 'ground',
-      type: 'tilelayer',
-      width: UPTOWN_MAP_WIDTH,
-      height: UPTOWN_MAP_HEIGHT,
-      data: Array.from({ length: UPTOWN_MAP_WIDTH * UPTOWN_MAP_HEIGHT }, (_, index) => {
-        const x = index % UPTOWN_MAP_WIDTH;
-        const y = Math.floor(index / UPTOWN_MAP_WIDTH);
-        const isSidewalkRow =
-          y === 2 || y === 3 || y === 6 || y === 7 || y === 10 || y === 11;
-        return isSidewalkRow && x >= 2 && x <= 21 ? 2 : 1;
-      }),
-      visible: true,
-    },
-    {
-      id: 2,
-      name: 'collision',
-      type: 'tilelayer',
-      width: UPTOWN_MAP_WIDTH,
-      height: UPTOWN_MAP_HEIGHT,
-      data: Array.from({ length: UPTOWN_MAP_WIDTH * UPTOWN_MAP_HEIGHT }, (_, index) => {
-        const x = index % UPTOWN_MAP_WIDTH;
-        const y = Math.floor(index / UPTOWN_MAP_WIDTH);
-        return (x === 1 && y === 1) || (x === 22 && y === 12) ? 1 : 0;
-      }),
-      visible: true,
-    },
-    {
-      id: 3,
-      name: 'objects',
-      type: 'objectgroup',
-      objects: [
-        {
-          id: 1,
-          name: 'spawn',
-          type: 'spawn',
-          x: 96,
-          y: 112,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'uptown' }],
-        },
-        {
-          id: 2,
-          name: 'jules',
-          type: 'npc',
-          x: 128,
-          y: 112,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'jules' }],
-        },
-        {
-          id: 3,
-          name: 'uptown-supplier',
-          type: 'supplier',
-          x: 176,
-          y: 112,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'uptown-supplier' }],
-        },
-        {
-          id: 4,
-          name: 'uptown-charity',
-          type: 'charity',
-          x: 224,
-          y: 112,
-          width: 0,
-          height: 0,
-          properties: [{ name: 'contentId', type: 'string', value: 'uptown-charity' }],
-        },
-      ],
-    },
-  ],
-  tilesets: [
-    {
-      firstgid: 1,
-      name: 'tileset-16',
-      tilewidth: 16,
-      tileheight: 16,
-      margin: 0,
-      spacing: 0,
-      tilecount: 64,
-      columns: 8,
-      image: 'assets/tilesets/tileset-16.png',
-      imagewidth: 128,
-      imageheight: 128,
-    },
-  ],
-};
+export { downtownMapContract, uptownMapContract };
 
 const sourStrawberry: CandyDefinition = {
   id: itemId('sour-strawberry'),
@@ -327,7 +118,7 @@ export const gameContentDataset: ContentDataset = {
       name: 'Downtown',
       tilemapKey: 'downtown',
       spawnPoint: { x: 80, y: 96 },
-      bounds: { widthPx: 320, heightPx: 192 },
+      bounds: { widthPx: 704, heightPx: 416 },
       interactionRadiusPx: 24,
       priceMultiplier: 1.0,
       riskMultiplier: 1.0,
@@ -343,7 +134,7 @@ export const gameContentDataset: ContentDataset = {
       name: 'Uptown',
       tilemapKey: 'uptown',
       spawnPoint: { x: 96, y: 112 },
-      bounds: { widthPx: 384, heightPx: 224 },
+      bounds: { widthPx: 832, heightPx: 480 },
       interactionRadiusPx: 24,
       priceMultiplier: 1.25,
       riskMultiplier: 1.2,

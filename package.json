@@ -18,7 +18,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:core": "tsc -p tsconfig.core.json --noEmit",
     "lint": "node --require ./scripts/eslint-ts6-compat.cjs ./node_modules/eslint/bin/eslint.js . --ignore-pattern \"tests/fixtures/boundary-violations/**\"",
-    "check:boundaries": "node scripts/check-boundaries.mjs"
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "generate:maps": "node scripts/generate-district-maps.mjs"
   },
   "dependencies": {
     "phaser": "~4.3.0"

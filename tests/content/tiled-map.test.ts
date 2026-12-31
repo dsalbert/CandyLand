@@ -95,8 +95,8 @@ describe('shipped downtown.tmj map', () => {
       orientation: 'orthogonal',
       infinite: false,
       renderorder: 'right-down',
-      width: 20,
-      height: 12,
+      width: 44,
+      height: 26,
       tilewidth: TILE_SIZE,
       tileheight: TILE_SIZE,
     });
@@ -109,8 +109,8 @@ describe('shipped downtown.tmj map', () => {
     expect(layers[0]?.type).toBe('tilelayer');
     expect(layers[1]?.type).toBe('tilelayer');
     expect(layers[2]?.type).toBe('objectgroup');
-    expect(layers[0]?.data).toHaveLength(20 * 12);
-    expect(layers[1]?.data).toHaveLength(20 * 12);
+    expect(layers[0]?.data).toHaveLength(44 * 26);
+    expect(layers[1]?.data).toHaveLength(44 * 26);
 
     expect(map.tilesets).toHaveLength(1);
     const tileset = map.tilesets![0]!;
@@ -167,8 +167,8 @@ describe('shipped downtown.tmj map', () => {
         }),
       ),
     );
-    expect(map.width).toBe(20);
-    expect(map.height).toBe(12);
+    expect(map.width).toBe(44);
+    expect(map.height).toBe(26);
     expect(gameContentDataset.districts[0]?.bounds).toEqual({
       widthPx: (map.width ?? 0) * TILE_SIZE,
       heightPx: (map.height ?? 0) * TILE_SIZE,
@@ -247,8 +247,8 @@ describe('shipped uptown.tmj map and two-district validation', () => {
       orientation: 'orthogonal',
       infinite: false,
       renderorder: 'right-down',
-      width: 24,
-      height: 14,
+      width: 52,
+      height: 30,
       tilewidth: TILE_SIZE,
       tileheight: TILE_SIZE,
     });
@@ -257,8 +257,8 @@ describe('shipped uptown.tmj map and two-district validation', () => {
       'collision',
       'objects',
     ]);
-    expect(map.layers?.[0]?.data).toHaveLength(24 * 14);
-    expect(map.layers?.[1]?.data).toHaveLength(24 * 14);
+    expect(map.layers?.[0]?.data).toHaveLength(52 * 30);
+    expect(map.layers?.[1]?.data).toHaveLength(52 * 30);
     expect(map.tilesets).toHaveLength(1);
     const tileset = map.tilesets![0]!;
     expect(tileset.source).toBeUndefined();
@@ -286,7 +286,7 @@ describe('shipped uptown.tmj map and two-district validation', () => {
 
     const registry = new ContentRegistry(datasetWithDistrictMap('uptown', map));
     const district = registry.getDistrict('uptown' as never);
-    expect(district.bounds).toEqual({ widthPx: 384, heightPx: 224 });
+    expect(district.bounds).toEqual({ widthPx: 832, heightPx: 480 });
     expect(registry.isWalkable(district.id, district.spawnPoint.x, district.spawnPoint.y)).toBe(
       true,
     );
@@ -297,8 +297,8 @@ describe('shipped uptown.tmj map and two-district validation', () => {
       false,
     );
     expect(registry.isWalkable(district.id, -1, 10)).toBe(false);
-    expect(registry.isWalkable(district.id, 384, 10)).toBe(false);
-    expect(registry.isWalkable(district.id, 10, 224)).toBe(false);
+    expect(registry.isWalkable(district.id, 832, 10)).toBe(false);
+    expect(registry.isWalkable(district.id, 10, 480)).toBe(false);
   });
 
   it('rejects uptown missing/reordered layers, external tilesets, and bad metadata', () => {
@@ -374,15 +374,15 @@ describe('shipped uptown.tmj map and two-district validation', () => {
     );
 
     const outsideWidth = cloneTmj(UPTOWN_TMJ_PATH);
-    objectsOf(outsideWidth)[1]!.x = 384;
+    objectsOf(outsideWidth)[1]!.x = 832;
     expect(mapIssues(outsideWidth, 'uptown').join('\n')).toMatch(
-      /Map npc marker at \(384, 112\) is outside the map bounds/,
+      /Map npc marker at \(832, 112\) is outside the map bounds/,
     );
 
     const outsideHeight = cloneTmj(UPTOWN_TMJ_PATH);
-    objectsOf(outsideHeight)[3]!.y = 224;
+    objectsOf(outsideHeight)[3]!.y = 480;
     expect(mapIssues(outsideHeight, 'uptown').join('\n')).toMatch(
-      /Map charity marker at \(224, 224\) is outside the map bounds/,
+      /Map charity marker at \(224, 480\) is outside the map bounds/,
     );
 
     const negative = cloneTmj(UPTOWN_TMJ_PATH);
@@ -399,6 +399,97 @@ describe('shipped uptown.tmj map and two-district validation', () => {
     };
     const solidIssues = validateContent(dataset).map((issue) => `${issue.path}: ${issue.message}`).join('\n');
     expect(solidIssues).toMatch(/spawn point overlaps a solid tile/);
+  });
+});
+
+describe('expanded city maps: buildings, landmarks, and connectivity', () => {
+  it('makes both districts 4-5x larger by area than the original maps', () => {
+    const downtown = loadTmj(DOWNTOWN_TMJ_PATH);
+    const uptown = loadTmj(UPTOWN_TMJ_PATH);
+    const downtownRatio = ((downtown.width ?? 0) * (downtown.height ?? 0)) / (20 * 12);
+    const uptownRatio = ((uptown.width ?? 0) * (uptown.height ?? 0)) / (24 * 14);
+    expect(downtownRatio).toBeGreaterThanOrEqual(4);
+    expect(downtownRatio).toBeLessThanOrEqual(5);
+    expect(uptownRatio).toBeGreaterThanOrEqual(4);
+    expect(uptownRatio).toBeLessThanOrEqual(5);
+  });
+
+  it('includes buildings, roads, parks, plazas, and props in both district tilesets', () => {
+    const sharedFeatures = [1, 2, 17, 18, 19, 20, 23, 24];
+    const downtown = loadTmj(DOWNTOWN_TMJ_PATH);
+    const uptown = loadTmj(UPTOWN_TMJ_PATH);
+    for (const [name, map] of [
+      ['downtown', downtown],
+      ['uptown', uptown],
+    ] as const) {
+      const ground = map.layers?.find((layer) => layer.name === 'ground')?.data ?? [];
+      const collision = map.layers?.find((layer) => layer.name === 'collision')?.data ?? [];
+      const distinctGround = new Set(ground);
+      const solidTiles = collision.filter((value) => value !== 0).length;
+      expect(distinctGround.size, `${name} ground tile variety`).toBeGreaterThanOrEqual(30);
+      for (const gid of sharedFeatures) {
+        expect(distinctGround.has(gid), `${name} contains tile GID ${gid}`).toBe(true);
+      }
+      expect(solidTiles, `${name} solid tile count`).toBeGreaterThan(200);
+      expect(solidTiles / ground.length, `${name} solid tile ratio`).toBeGreaterThan(0.2);
+      expect(solidTiles / ground.length, `${name} solid tile ratio`).toBeLessThan(0.4);
+    }
+    const downtownGround =
+      downtown.layers?.find((layer) => layer.name === 'ground')?.data ?? [];
+    for (const landmark of [16, 33, 34, 38, 41, 42, 43, 49, 51, 54]) {
+      expect(new Set(downtownGround).has(landmark), `downtown landmark GID ${landmark}`).toBe(
+        true,
+      );
+    }
+    const uptownGround =
+      uptown.layers?.find((layer) => layer.name === 'ground')?.data ?? [];
+    for (const landmark of [16, 33, 34, 38, 41, 42, 43, 44, 47, 48, 49, 59]) {
+      expect(new Set(uptownGround).has(landmark), `uptown landmark GID ${landmark}`).toBe(true);
+    }
+  });
+
+  it('keeps every walkable tile and marker reachable from the spawn', () => {
+    for (const path of [DOWNTOWN_TMJ_PATH, UPTOWN_TMJ_PATH]) {
+      const map = loadTmj(path);
+      const width = map.width ?? 0;
+      const height = map.height ?? 0;
+      const collision =
+        map.layers?.find((layer) => layer.name === 'collision')?.data ?? [];
+      const markers = objectsOf(map);
+      const spawn = markers.find((marker) => (marker.type ?? marker.class) === 'spawn');
+      expect(spawn).toBeDefined();
+      const startX = Math.floor((spawn?.x ?? 0) / TILE_SIZE);
+      const startY = Math.floor((spawn?.y ?? 0) / TILE_SIZE);
+      const seen = new Set<number>([startY * width + startX]);
+      const queue: Array<[number, number]> = [[startX, startY]];
+      while (queue.length > 0) {
+        const [x, y] = queue.shift()!;
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const index = ny * width + nx;
+          if (seen.has(index) || collision[index] !== 0) continue;
+          seen.add(index);
+          queue.push([nx, ny]);
+        }
+      }
+      const walkableCount = collision.filter((value) => value === 0).length;
+      expect(seen.size, `${path} connected walkable tiles`).toBe(walkableCount);
+      for (const marker of markers) {
+        const tileX = Math.floor((marker.x ?? 0) / TILE_SIZE);
+        const tileY = Math.floor((marker.y ?? 0) / TILE_SIZE);
+        expect(
+          seen.has(tileY * width + tileX),
+          `${path} marker ${String(marker.name)} is reachable`,
+        ).toBe(true);
+      }
+    }
   });
 });
 

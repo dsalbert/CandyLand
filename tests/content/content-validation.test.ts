@@ -80,7 +80,7 @@ describe('content dataset and registry', () => {
       name: 'Uptown',
       tilemapKey: 'uptown',
       spawnPoint: { x: 96, y: 112 },
-      bounds: { widthPx: 384, heightPx: 224 },
+      bounds: { widthPx: 832, heightPx: 480 },
       priceMultiplier: 1.25,
       riskMultiplier: 1.2,
       demandBonus: 0.05,
@@ -221,7 +221,7 @@ describe('content dataset and registry', () => {
     expect(registry.isWalkable(registry.listDistricts()[0]!.id, 80, 96)).toBe(true);
     expect(registry.isWalkable(registry.listDistricts()[0]!.id, 24, 24)).toBe(false);
     expect(registry.isWalkable(registry.listDistricts()[0]!.id, -1, 10)).toBe(false);
-    expect(registry.isWalkable(registry.listDistricts()[0]!.id, 320, 10)).toBe(false);
+    expect(registry.isWalkable(registry.listDistricts()[0]!.id, 704, 10)).toBe(false);
     expect(registry.isWalkable('unknown' as never, 80, 96)).toBe(false);
   });
 
@@ -784,11 +784,11 @@ describe('map contract validation', () => {
     expectIssue(outside, /outside the map bounds/);
 
     const exactWidthEdge = cloneDataset();
-    objectsOf(exactWidthEdge)[1]!.x = 320;
+    objectsOf(exactWidthEdge)[1]!.x = 704;
     expectIssue(exactWidthEdge, /outside the map bounds/);
 
     const exactHeightEdge = cloneDataset();
-    objectsOf(exactHeightEdge)[1]!.y = 192;
+    objectsOf(exactHeightEdge)[1]!.y = 416;
     expectIssue(exactHeightEdge, /outside the map bounds/);
 
     const solidSpawn = cloneDataset();

@@ -104,8 +104,8 @@ describe('district world construction and markers', () => {
 
     const uptown = buildDistrictWorld(content, districtId('uptown'));
     expect(uptown.district.name).toBe('Uptown');
-    expect(uptown.map.width).toBe(24);
-    expect(uptown.map.height).toBe(14);
+    expect(uptown.map.width).toBe(52);
+    expect(uptown.map.height).toBe(30);
     expect(uptown.entities).toMatchObject([
       {
         kind: 'npc',
@@ -140,7 +140,7 @@ describe('district world construction and markers', () => {
     expect(uptown.collisions.isWalkable(96, 112)).toBe(true);
     expect(uptown.collisions.isWalkable(24, 24)).toBe(false);
     expect(uptown.collisions.isWalkable(22 * 16 + 8, 12 * 16 + 8)).toBe(false);
-    expect(uptown.collisions.isWalkable(384, 10)).toBe(false);
-    expect(uptown.collisions.isWalkable(10, 224)).toBe(false);
+    expect(uptown.collisions.isWalkable(832, 10)).toBe(false);
+    expect(uptown.collisions.isWalkable(10, 480)).toBe(false);
   });
 });
