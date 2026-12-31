@@ -44,14 +44,61 @@ interface ToneSpec {
   durationSeconds: number;
   gain: number;
   wave: OscillatorTypeLike;
+  startOffsetSeconds: number;
+  endFrequency?: number;
 }
 
 type OscillatorTypeLike = 'sine' | 'square' | 'triangle' | 'sawtooth';
 
-const TONES: Readonly<Record<AudioTone, ToneSpec>> = {
-  confirm: { frequency: 660, durationSeconds: 0.08, gain: 0.08, wave: 'square' },
-  cancel: { frequency: 330, durationSeconds: 0.09, gain: 0.06, wave: 'triangle' },
-  error: { frequency: 170, durationSeconds: 0.18, gain: 0.09, wave: 'sawtooth' },
+const TONE_ATTACK_SECONDS = 0.006;
+
+/**
+ * Short, soft 16-bit-style cue sequences. Triangle waves keep confirm/cancel
+ * gentle, while a quick downward pitch bend gives error a clear but muted buzz.
+ */
+const TONES: Readonly<Record<AudioTone, readonly ToneSpec[]>> = {
+  confirm: [
+    {
+      frequency: 660,
+      durationSeconds: 0.055,
+      gain: 0.045,
+      wave: 'triangle',
+      startOffsetSeconds: 0,
+    },
+    {
+      frequency: 880,
+      durationSeconds: 0.095,
+      gain: 0.045,
+      wave: 'triangle',
+      startOffsetSeconds: 0.055,
+    },
+  ],
+  cancel: [
+    {
+      frequency: 440,
+      durationSeconds: 0.06,
+      gain: 0.04,
+      wave: 'triangle',
+      startOffsetSeconds: 0,
+    },
+    {
+      frequency: 330,
+      durationSeconds: 0.085,
+      gain: 0.04,
+      wave: 'triangle',
+      startOffsetSeconds: 0.06,
+    },
+  ],
+  error: [
+    {
+      frequency: 220,
+      endFrequency: 155,
+      durationSeconds: 0.17,
+      gain: 0.045,
+      wave: 'square',
+      startOffsetSeconds: 0,
+    },
+  ],
 };
 
 function defaultCreateContext(): AudioContextLike | null {
@@ -181,29 +228,41 @@ export class AudioManager {
       return;
     }
     try {
-      const oscillator = context.createOscillator?.();
-      const gainNode = context.createGain?.();
-      if (!oscillator || !gainNode) return;
-      const spec = TONES[tone];
-      const startTime = context.currentTime ?? this.now() / 1000;
-      const endTime = startTime + spec.durationSeconds;
-      if (oscillator.frequency) {
-        oscillator.frequency.value = spec.frequency;
-        oscillator.frequency.setValueAtTime?.(spec.frequency, startTime);
+      const baseTime = context.currentTime ?? this.now() / 1000;
+      for (const spec of TONES[tone]) {
+        const oscillator = context.createOscillator?.();
+        const gainNode = context.createGain?.();
+        if (!oscillator || !gainNode) continue;
+        const startTime = baseTime + spec.startOffsetSeconds;
+        const endTime = startTime + spec.durationSeconds;
+        if (oscillator.frequency) {
+          oscillator.frequency.value = spec.frequency;
+          oscillator.frequency.setValueAtTime?.(spec.frequency, startTime);
+          if (spec.endFrequency !== undefined) {
+            oscillator.frequency.exponentialRampToValueAtTime?.(
+              spec.endFrequency,
+              Math.max(startTime + 0.001, endTime),
+            );
+          }
+        }
+        oscillator.type = spec.wave;
+        if (gainNode.gain) {
+          gainNode.gain.value = spec.gain;
+          gainNode.gain.setValueAtTime?.(0.0001, startTime);
+          gainNode.gain.linearRampToValueAtTime?.(
+            spec.gain,
+            startTime + Math.min(TONE_ATTACK_SECONDS, spec.durationSeconds / 2),
+          );
+          gainNode.gain.exponentialRampToValueAtTime?.(
+            0.0001,
+            Math.max(startTime + 0.001, endTime),
+          );
+        }
+        oscillator.connect?.(gainNode);
+        gainNode.connect?.(context.destination);
+        oscillator.start?.(startTime);
+        oscillator.stop?.(endTime);
       }
-      oscillator.type = spec.wave;
-      if (gainNode.gain) {
-        gainNode.gain.value = spec.gain;
-        gainNode.gain.setValueAtTime?.(spec.gain, startTime);
-        gainNode.gain.exponentialRampToValueAtTime?.(
-          0.0001,
-          Math.max(startTime + 0.001, endTime),
-        );
-      }
-      oscillator.connect?.(gainNode);
-      gainNode.connect?.(context.destination);
-      oscillator.start?.(startTime);
-      oscillator.stop?.(endTime);
     } catch {
       // Silent degradation: audio must never break gameplay.
     }

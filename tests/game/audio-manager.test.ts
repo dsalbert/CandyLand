@@ -12,6 +12,9 @@ class FakeParam implements AudioParamLike {
   setValueAtTime = vi.fn((value: number) => {
     this.value = value;
   });
+  linearRampToValueAtTime = vi.fn((value: number) => {
+    this.value = value;
+  });
   exponentialRampToValueAtTime = vi.fn((value: number) => {
     this.value = value;
   });
@@ -103,18 +106,49 @@ describe('gesture-unlocked AudioManager', () => {
     expect(context.resumeCount).toBe(1);
 
     manager.playConfirm();
-    expect(context.oscillators).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(2);
     expect(context.oscillators[0]!.frequency.value).toBe(660);
-    expect(context.oscillators[0]!.type).toBe('square');
-    expect(context.oscillators[0]!.start).toHaveBeenCalled();
-    expect(context.oscillators[0]!.stop).toHaveBeenCalled();
+    expect(context.oscillators[0]!.type).toBe('triangle');
+    expect(context.oscillators[0]!.start).toHaveBeenCalledWith(2);
+    expect(context.oscillators[0]!.stop).toHaveBeenCalledWith(expect.closeTo(2.055, 10));
     expect(context.oscillators[0]!.connect).toHaveBeenCalledWith(context.gainNodes[0]);
     expect(context.gainNodes[0]!.connect).toHaveBeenCalledWith(context.destination);
+    expect(context.oscillators[1]!.frequency.value).toBe(880);
+    expect(context.oscillators[1]!.type).toBe('triangle');
+    expect(context.oscillators[1]!.start).toHaveBeenCalledWith(expect.closeTo(2.055, 10));
+    expect(context.oscillators[1]!.stop).toHaveBeenCalledWith(expect.closeTo(2.15, 10));
+    expect(context.gainNodes[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.0001, 2);
+    expect(context.gainNodes[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      0.045,
+      expect.closeTo(2.006, 10),
+    );
+    expect(context.gainNodes[0]!.gain.exponentialRampToValueAtTime).toHaveBeenCalledWith(
+      0.0001,
+      expect.closeTo(2.055, 10),
+    );
 
     manager.playCancel();
-    expect(context.oscillators[1]!.frequency.value).toBe(330);
+    expect(context.oscillators).toHaveLength(4);
+    expect(context.oscillators[2]!.frequency.value).toBe(440);
+    expect(context.oscillators[2]!.type).toBe('triangle');
+    expect(context.oscillators[2]!.start).toHaveBeenCalledWith(2);
+    expect(context.oscillators[2]!.stop).toHaveBeenCalledWith(expect.closeTo(2.06, 10));
+    expect(context.oscillators[3]!.frequency.value).toBe(330);
+    expect(context.oscillators[3]!.type).toBe('triangle');
+    expect(context.oscillators[3]!.start).toHaveBeenCalledWith(expect.closeTo(2.06, 10));
+    expect(context.oscillators[3]!.stop).toHaveBeenCalledWith(expect.closeTo(2.145, 10));
+
     manager.playError();
-    expect(context.oscillators[2]!.frequency.value).toBe(170);
+    expect(context.oscillators).toHaveLength(5);
+    const errorOscillator = context.oscillators[4]!;
+    expect(errorOscillator.frequency.setValueAtTime).toHaveBeenCalledWith(220, 2);
+    expect(errorOscillator.type).toBe('square');
+    expect(errorOscillator.frequency.exponentialRampToValueAtTime).toHaveBeenCalledWith(
+      155,
+      expect.closeTo(2.17, 10),
+    );
+    expect(errorOscillator.start).toHaveBeenCalledWith(2);
+    expect(errorOscillator.stop).toHaveBeenCalledWith(expect.closeTo(2.17, 10));
   });
 
   it('mute silences tones until unmuted', () => {
@@ -127,10 +161,10 @@ describe('gesture-unlocked AudioManager', () => {
     expect(context.oscillators).toHaveLength(0);
     expect(manager.toggleMute()).toBe(false);
     manager.playConfirm();
-    expect(context.oscillators).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(2);
     expect(manager.toggleMute()).toBe(true);
     manager.playCancel();
-    expect(context.oscillators).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(2);
   });
 
   it('suspends when hidden and resumes when visible', () => {
@@ -151,7 +185,7 @@ describe('gesture-unlocked AudioManager', () => {
     expect(context.resumeCount).toBe(2);
     expect(context.state).toBe('running');
     manager.playConfirm();
-    expect(context.oscillators).toHaveLength(1);
+    expect(context.oscillators).toHaveLength(2);
     manager.destroy();
     expect(context.closeCount).toBe(1);
   });
