@@ -29,6 +29,12 @@ import {
   wrapText,
   wrapTextLimited,
   truncateText,
+  formatSkillBonusPercent,
+  isSkillLearnable,
+  selectSkillRow,
+  selectSkillsView,
+  selectInitialSkillIndex,
+  describeSkillLearnAvailability,
 } from '@ui/index';
 import { selectClockView } from '@ui/selectors/clock-selectors';
 import {
@@ -220,6 +226,136 @@ describe('city map selectors', () => {
     const cityMap = selectCityMapView(traveled, content);
     expect(cityMap.currentDistrictName).toBe('Uptown');
     expect(cityMap.districts[1]?.visited).toBe(true);
+  });
+});
+
+describe('skills selectors', () => {
+  it('returns level, XP progress, skill points, and skill rows with availability reasons', () => {
+    const content = createTestRegistry();
+    const base = createTestState('skills-view', content);
+    const empty = selectSkillsView(base, content);
+    expect(empty).toEqual({
+      level: 1,
+      xp: 0,
+      xpToNextLevel: 100,
+      xpPercent: 0,
+      skillPoints: 0,
+      learnTimeCostMinutes: 15,
+      skills: [
+        {
+          id: 'smooth-talker',
+          name: 'Smooth Talker',
+          rank: 0,
+          maxRank: 5,
+          maxed: false,
+          saleSuccessBonusPerRank: 0.03,
+          currentBonus: 0,
+          nextBonus: 0.03,
+          canLearn: false,
+          unavailableReason: 'No skill points available.',
+        },
+        {
+          id: 'cold-reader',
+          name: 'Cold Reader',
+          rank: 0,
+          maxRank: 3,
+          maxed: false,
+          saleSuccessBonusPerRank: 0.05,
+          currentBonus: 0,
+          nextBonus: 0.05,
+          canLearn: false,
+          unavailableReason: 'No skill points available.',
+        },
+      ],
+    });
+    expect(formatSkillBonusPercent(0.06)).toBe(6);
+    expect(isSkillLearnable(empty.skills[0])).toBe(false);
+    expect(selectInitialSkillIndex(empty)).toBe(0);
+    expect(describeSkillLearnAvailability(empty.skills[0]!)).toBe(
+      'No skill points available.',
+    );
+    expect(selectSkillRow(empty, 'smooth-talker' as never)?.name).toBe('Smooth Talker');
+    expect(selectSkillRow(empty, 'ghost-skill' as never)).toBeUndefined();
+
+    const progressed = mutateState(base, (draft) => {
+      draft.player.level = 2;
+      draft.player.xp = 50;
+      draft.player.skillPoints = 2;
+      draft.player.skills['smooth-talker' as never] = 2;
+      draft.player.skills['cold-reader' as never] = 3;
+    });
+    const view = selectSkillsView(progressed, content);
+    expect(view).toMatchObject({
+      level: 2,
+      xp: 50,
+      xpToNextLevel: 200,
+      xpPercent: 0.25,
+      skillPoints: 2,
+      learnTimeCostMinutes: 15,
+    });
+    const smooth = selectSkillRow(view, 'smooth-talker' as never);
+    expect(smooth).toMatchObject({
+      rank: 2,
+      maxRank: 5,
+      maxed: false,
+      currentBonus: 0.06,
+      nextBonus: 0.09,
+      canLearn: true,
+    });
+    expect(smooth?.unavailableReason).toBeUndefined();
+    expect(isSkillLearnable(smooth)).toBe(true);
+    expect(describeSkillLearnAvailability(smooth!)).toBe('Ready to learn.');
+    expect(selectInitialSkillIndex(view)).toBe(0);
+
+    const onlyColdLearnable = mutateState(progressed, (draft) => {
+      draft.player.skills['smooth-talker' as never] = 5;
+      draft.player.skills['cold-reader' as never] = 1;
+    });
+    const coldView = selectSkillsView(onlyColdLearnable, content);
+    expect(selectInitialSkillIndex(coldView)).toBe(1);
+    expect(describeSkillLearnAvailability(coldView.skills[0]!)).toBe(
+      'Max rank reached.',
+    );
+
+    const cold = selectSkillRow(view, 'cold-reader' as never);
+    expect(cold).toMatchObject({
+      rank: 3,
+      maxRank: 3,
+      maxed: true,
+      canLearn: false,
+      unavailableReason: 'Max rank reached.',
+    });
+    expect(cold?.currentBonus).toBeCloseTo(0.15, 10);
+    expect(cold?.nextBonus).toBeCloseTo(0.15, 10);
+    expect(isSkillLearnable(cold)).toBe(false);
+
+    const clamped = selectSkillsView(
+      mutateState(progressed, (draft) => {
+        draft.player.xp = 999;
+        draft.player.skills['cold-reader' as never] = 99;
+      }),
+      content,
+    );
+    expect(clamped.xpPercent).toBe(1);
+    expect(clamped.skills[1]).toMatchObject({ rank: 3, maxed: true });
+  });
+
+  it('ignores unrelated state and only reads progression fields', () => {
+    const content = createTestRegistry();
+    const base = createTestState('skills-stable', content);
+    const changed = mutateState(base, (draft) => {
+      draft.money = 999;
+      draft.heat = 40;
+      draft.clock = { day: 5, minutes: 100 };
+      draft.inventory = {};
+      draft.player.x = 1;
+      draft.player.y = 2;
+      draft.player.facing = 'right';
+      draft.stats.salesCompleted = 9;
+    });
+    expect(selectSkillsView(changed, content)).toEqual(
+      selectSkillsView(base, content),
+    );
   });
 });
 

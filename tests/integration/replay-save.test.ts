@@ -7,6 +7,7 @@ import {
   interactionId,
   itemId,
   npcId,
+  skillId,
   transition,
   type Command,
   type GameEvent,
@@ -17,6 +18,7 @@ import {
   FakeClock,
   SequenceIdGenerator,
   createTestRegistry,
+  findSeed,
 } from '../helpers/fixtures';
 
 const candy = itemId('sour-strawberry');
@@ -79,6 +81,8 @@ describe('deterministic replay', () => {
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('uptown') },
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
       { type: 'REST_OR_ADVANCE_TIME' },
+      { type: 'LEARN_SKILL', skillId: skillId('smooth-talker') },
+      { type: 'LEARN_SKILL', skillId: skillId('ghost-skill') },
     ];
 
     const run = (): { state: GameState; events: GameEvent[]; errors: Array<string | undefined> } => {
@@ -197,6 +201,112 @@ describe('save continuation determinism', () => {
     expect(finalLoaded).toEqual(finalOriginal);
     expect(finalLoaded.rng).toEqual(finalOriginal.rng);
     expect(eventsLoaded).toEqual(eventsOriginal);
+  });
+
+  it('replays fresh sessions with valid level-ups and skill learning before and after save/load', async () => {
+    // Fifteen successful sale rolls: five before save (level 2 + skill point)
+    // and ten after load (level 3 + skill point). The predicate is
+    // conservative for both pre- and post-Smooth-Talker success chances.
+    const seed = findSeed(
+      (rolls) => rolls.every((roll, index) => roll < 0.7 - 0.004 * index),
+      15,
+      'progress-replay',
+    );
+    const sellCommand = (): Command => ({
+      type: 'SELL_CANDY',
+      candyId: candy,
+      channelId: street,
+      npcId: mara,
+      quantity: 1,
+    });
+    const smoothTalker = skillId('smooth-talker');
+    const coldReader = skillId('cold-reader');
+    const preCommands: Command[] = [
+      ...Array.from({ length: 5 }, sellCommand),
+      { type: 'LEARN_SKILL', skillId: smoothTalker },
+    ];
+    const postCommands: Command[] = [
+      {
+        type: 'BUY_CANDY_STOCK',
+        supplierId: interactionId('candy-wholesaler'),
+        quantity: 10,
+      },
+      ...Array.from({ length: 10 }, sellCommand),
+      { type: 'LEARN_SKILL', skillId: coldReader },
+    ];
+    const runCommands = async (
+      session: GameSession,
+      commands: readonly Command[],
+    ): Promise<{ events: GameEvent[]; errors: Array<string | undefined> }> => {
+      const events: GameEvent[] = [];
+      const errors: Array<string | undefined> = [];
+      for (const command of commands) {
+        const result = await session.dispatch(command);
+        events.push(...result.events);
+        errors.push(result.error?.code);
+      }
+      return { events, errors };
+    };
+
+    const uninterrupted = createSession().session;
+    uninterrupted.newGame(seed);
+    const uninterruptedPre = await runCommands(uninterrupted, preCommands);
+    const uninterruptedPost = await runCommands(uninterrupted, postCommands);
+    expect(uninterruptedPre.errors).toEqual(preCommands.map(() => undefined));
+    expect(uninterruptedPost.errors).toEqual(postCommands.map(() => undefined));
+    const uninterruptedEvents = [
+      ...uninterruptedPre.events,
+      ...uninterruptedPost.events,
+    ];
+    const uninterruptedState = uninterrupted.getState();
+    expect(uninterruptedState.player).toMatchObject({
+      level: 3,
+      xp: 0,
+      skillPoints: 0,
+      skills: { [smoothTalker]: 1, [coldReader]: 1 },
+    });
+    expect(
+      uninterruptedEvents.filter((event) => event.type === 'LevelUp'),
+    ).toEqual([
+      { type: 'LevelUp', level: 2, skillPoints: 1 },
+      { type: 'LevelUp', level: 3, skillPoints: 1 },
+    ]);
+    expect(
+      uninterruptedEvents.filter((event) => event.type === 'SkillLearned'),
+    ).toEqual([
+      { type: 'SkillLearned', skillId: smoothTalker, rank: 1, skillPoints: 0 },
+      { type: 'SkillLearned', skillId: coldReader, rank: 1, skillPoints: 0 },
+    ]);
+
+    const storage = new InMemorySaveStorage();
+    const replay = createSession(storage).session;
+    replay.newGame(seed);
+    const replayPre = await runCommands(replay, preCommands);
+    expect(replayPre.errors).toEqual(preCommands.map(() => undefined));
+    expect(replay.getState().player).toMatchObject({
+      level: 2,
+      xp: 0,
+      skillPoints: 0,
+      skills: { [smoothTalker]: 1 },
+    });
+    const preSaveState = JSON.parse(JSON.stringify(replay.getState())) as GameState;
+    const saved = await replay.save('slot-1');
+    expect(saved.envelope.state).toEqual(preSaveState);
+
+    const loadedSession = createSession(storage).session;
+    const loaded = await loadedSession.load('slot-1');
+    expect(loaded.state).toEqual(preSaveState);
+    const replayPost = await runCommands(loadedSession, postCommands);
+    expect(replayPost.errors).toEqual(postCommands.map(() => undefined));
+
+    const replayState = loadedSession.getState();
+    expect(replayState).toEqual(uninterruptedState);
+    expect(replayState.rng).toEqual(uninterruptedState.rng);
+    expect([...replayPre.events, ...replayPost.events]).toEqual(
+      uninterruptedEvents,
+    );
+    expect(replayState.player.skills[smoothTalker]).toBe(1);
+    expect(replayState.player.skills[coldReader]).toBe(1);
   });
 
   it('throws no error during stored envelope round-trip and preserves deterministic fields', async () => {

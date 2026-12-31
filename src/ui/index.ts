@@ -15,3 +15,4 @@ export * from './selectors/inventory-selectors';
 export * from './selectors/risk-selectors';
 export * from './selectors/sale-selectors';
 export * from './selectors/save-selectors';
+export * from './selectors/skill-selectors';

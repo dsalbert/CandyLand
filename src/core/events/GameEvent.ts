@@ -1,4 +1,4 @@
-import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId } from '@core/types/ids';
+import type { ChannelId, DistrictId, InteractionId, ItemId, NpcId, SkillId } from '@core/types/ids';
 import type { GameClock } from '@core/types/common';
 
 export interface GameStartedEvent {
@@ -128,6 +128,26 @@ export interface DistrictTraveledEvent {
   toDistrictId: DistrictId;
 }
 
+export interface XpGainedEvent {
+  type: 'XpGained';
+  amount: number;
+  xp: number;
+  level: number;
+}
+
+export interface LevelUpEvent {
+  type: 'LevelUp';
+  level: number;
+  skillPoints: number;
+}
+
+export interface SkillLearnedEvent {
+  type: 'SkillLearned';
+  skillId: SkillId;
+  rank: number;
+  skillPoints: number;
+}
+
 export interface NotificationRaisedEvent {
   type: 'NotificationRaised';
   message: string;
@@ -153,6 +173,9 @@ export type GameEvent =
   | CharityDonatedEvent
   | ChannelUnlockedEvent
   | DistrictTraveledEvent
+  | XpGainedEvent
+  | LevelUpEvent
+  | SkillLearnedEvent
   | NotificationRaisedEvent;
 
 export type GameEventType = GameEvent['type'];

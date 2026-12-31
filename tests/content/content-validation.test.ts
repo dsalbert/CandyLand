@@ -30,10 +30,10 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
-    expect(CONTENT_VERSION).toBe('1.1.0');
+    expect(CONTENT_VERSION).toBe('1.2.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
-    expect(registry.version).toBe('1.1.0');
+    expect(registry.version).toBe('1.2.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
@@ -46,6 +46,30 @@ describe('content dataset and registry', () => {
       baseRisk: 2,
       tags: ['rich', 'sweet'],
     });
+    expect(
+      registry.listSkills().map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        maxRank: skill.maxRank,
+        saleSuccessBonusPerRank: skill.saleSuccessBonusPerRank,
+      })),
+    ).toEqual([
+      {
+        id: 'smooth-talker',
+        name: 'Smooth Talker',
+        maxRank: 5,
+        saleSuccessBonusPerRank: 0.03,
+      },
+      {
+        id: 'cold-reader',
+        name: 'Cold Reader',
+        maxRank: 3,
+        saleSuccessBonusPerRank: 0.05,
+      },
+    ]);
+    expect(registry.getSkill('smooth-talker' as never).name).toBe('Smooth Talker');
+    expect(registry.hasSkill('cold-reader')).toBe(true);
+    expect(registry.hasSkill('ghost-skill')).toBe(false);
     expect(registry.listDistricts().map((district) => district.name)).toEqual([
       'Downtown',
       'Uptown',
@@ -101,6 +125,9 @@ describe('content dataset and registry', () => {
       baseTransactionRisk: 1,
       rejectedSaleRiskMultiplier: 0.5,
       travelTimeCostMinutes: 30,
+      xpPerSuccessfulSale: 20,
+      xpPerLevel: 100,
+      learnSkillTimeCostMinutes: 15,
       heatThreshold: 100,
       maxReputation: 100,
       maxInventoryPerItem: 30,
@@ -351,6 +378,81 @@ describe('balance, numeric ranges, and initial state validation', () => {
     const zeroTravel = cloneDataset();
     zeroTravel.balance.travelTimeCostMinutes = 0;
     expect(validateContent(zeroTravel)).toEqual([]);
+  });
+
+  it('validates skill definitions and channel skill unlock references', () => {
+    const duplicate = cloneDataset();
+    duplicate.skills.push({ ...duplicate.skills[0]! });
+    expectIssue(duplicate, /Duplicate skill id 'smooth-talker'/);
+
+    const emptyName = cloneDataset();
+    emptyName.skills[0]!.name = '';
+    expectIssue(emptyName, /smooth-talker.*name/);
+
+    const fractionalRank = cloneDataset();
+    fractionalRank.skills[0]!.maxRank = 2.5;
+    expectIssue(fractionalRank, /maxRank.*integer/);
+
+    const zeroBonus = cloneDataset();
+    zeroBonus.skills[0]!.saleSuccessBonusPerRank = 0;
+    expectIssue(zeroBonus, /saleSuccessBonusPerRank.*> 0/);
+
+    const negativeBonus = cloneDataset();
+    negativeBonus.skills[0]!.saleSuccessBonusPerRank = -0.1;
+    expectIssue(negativeBonus, /saleSuccessBonusPerRank/);
+
+    const oversizedBonus = cloneDataset();
+    oversizedBonus.skills[0]!.saleSuccessBonusPerRank = 1.5;
+    expectIssue(oversizedBonus, /saleSuccessBonusPerRank.*<= 1/);
+
+    const unknownSkill = cloneDataset();
+    unknownSkill.channels[0]!.unlockRequirements = [
+      { type: 'skill', skillId: 'ghost-skill' as never, rank: 1 },
+    ];
+    expectIssue(unknownSkill, /unknown skill 'ghost-skill'/);
+
+    const excessiveRank = cloneDataset();
+    excessiveRank.channels[0]!.unlockRequirements = [
+      { type: 'skill', skillId: 'cold-reader' as never, rank: 4 },
+    ];
+    expectIssue(excessiveRank, /Unlock skill rank must be <= 3/);
+
+    const validUnlock = cloneDataset();
+    validUnlock.channels[0]!.unlockRequirements = [
+      { type: 'skill', skillId: 'cold-reader' as never, rank: 3 },
+    ];
+    expect(validateContent(validUnlock)).toEqual([]);
+  });
+
+  it('validates progression balance settings and accepts allowed zero values', () => {
+    const negativeXp = cloneDataset();
+    negativeXp.balance.xpPerSuccessfulSale = -1;
+    expectIssue(negativeXp, /xpPerSuccessfulSale/);
+
+    const fractionalXp = cloneDataset();
+    fractionalXp.balance.xpPerSuccessfulSale = 2.5;
+    expectIssue(fractionalXp, /xpPerSuccessfulSale.*integer/);
+
+    const zeroLevelXp = cloneDataset();
+    zeroLevelXp.balance.xpPerLevel = 0;
+    expectIssue(zeroLevelXp, /xpPerLevel/);
+
+    const fractionalLevelXp = cloneDataset();
+    fractionalLevelXp.balance.xpPerLevel = 100.5;
+    expectIssue(fractionalLevelXp, /xpPerLevel.*integer/);
+
+    const negativeLearnTime = cloneDataset();
+    negativeLearnTime.balance.learnSkillTimeCostMinutes = -1;
+    expectIssue(negativeLearnTime, /learnSkillTimeCostMinutes/);
+
+    const fractionalLearnTime = cloneDataset();
+    fractionalLearnTime.balance.learnSkillTimeCostMinutes = 1.5;
+    expectIssue(fractionalLearnTime, /learnSkillTimeCostMinutes.*integer/);
+
+    const zeroAllowed = cloneDataset();
+    zeroAllowed.balance.xpPerSuccessfulSale = 0;
+    zeroAllowed.balance.learnSkillTimeCostMinutes = 0;
+    expect(validateContent(zeroAllowed)).toEqual([]);
   });
 
   it('rejects invalid item, skill, district, NPC, channel, and supplier values', () => {

@@ -13,6 +13,7 @@ import {
   itemId,
   nextRandom,
   npcId,
+  skillId,
   transition,
   validateGameState,
   type Command,
@@ -175,6 +176,8 @@ describe('seeded RNG', () => {
       { type: 'ACCEPT_ARREST' },
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('ghost-district') },
+      { type: 'LEARN_SKILL', skillId: skillId('smooth-talker') },
+      { type: 'LEARN_SKILL', skillId: skillId('ghost-skill') },
       { type: 'RESOLVE_POLICE_ENCOUNTER' } as unknown as Command,
     ];
 
@@ -245,6 +248,7 @@ describe('action-based time', () => {
     expect(getActionTimeCostMinutes('OFFER_BRIBE', balance)).toBe(5);
     expect(getActionTimeCostMinutes('REST_OR_ADVANCE_TIME', balance)).toBe(60);
     expect(getActionTimeCostMinutes('TRAVEL_TO_DISTRICT', balance)).toBe(30);
+    expect(getActionTimeCostMinutes('LEARN_SKILL', balance)).toBe(15);
   });
 
   it('applies rest rollover and leaves time unchanged for frame sync', () => {

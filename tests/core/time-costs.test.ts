@@ -6,6 +6,7 @@ import {
   itemId,
   maybeTriggerPoliceEncounter,
   npcId,
+  skillId,
 } from '@core/index';
 import {
   advance,
@@ -55,6 +56,18 @@ describe('configured action time costs', () => {
     );
     expect(travel.error).toBeUndefined();
     expect(travel.state.clock).toEqual({ day: 1, minutes: 510 });
+
+    const learnBase = mutateState(base, (draft) => {
+      draft.player.level = 2;
+      draft.player.skillPoints = 1;
+    });
+    const learn = advance(
+      learnBase,
+      { type: 'LEARN_SKILL', skillId: skillId('smooth-talker') },
+      content,
+    );
+    expect(learn.error).toBeUndefined();
+    expect(learn.state.clock).toEqual({ day: 1, minutes: 495 });
 
     const encounter = mutateState(createTestState('candyland', content), (draft) => {
       draft.heat = 100;
@@ -129,6 +142,19 @@ describe('configured action time costs', () => {
     );
     expect(travel.error).toBeUndefined();
     expect(travel.state.clock).toEqual({ day: 2, minutes: 25 });
+
+    const learnState = mutateState(createTestState('roll-learn', content), (draft) => {
+      draft.clock = { day: 1, minutes: 1435 };
+      draft.player.level = 2;
+      draft.player.skillPoints = 1;
+    });
+    const learn = advance(
+      learnState,
+      { type: 'LEARN_SKILL', skillId: skillId('cold-reader') },
+      content,
+    );
+    expect(learn.error).toBeUndefined();
+    expect(learn.state.clock).toEqual({ day: 2, minutes: 10 });
   });
 
   it('does not advance time when validation fails', () => {
@@ -142,6 +168,8 @@ describe('configured action time costs', () => {
       { type: 'ACCEPT_ARREST' as const },
       { type: 'TRAVEL_TO_DISTRICT' as const, districtId: districtId('downtown') },
       { type: 'TRAVEL_TO_DISTRICT' as const, districtId: districtId('ghost-district') },
+      { type: 'LEARN_SKILL' as const, skillId: skillId('smooth-talker') },
+      { type: 'LEARN_SKILL' as const, skillId: skillId('ghost-skill') },
       { type: 'SYNC_PLAYER_TRANSFORM' as const, x: 1, y: 2, facing: 'down' as const },
       { type: 'SET_PLAYER_FACING' as const, facing: 'up' as const },
     ];
