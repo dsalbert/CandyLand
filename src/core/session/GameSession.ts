@@ -2,7 +2,7 @@ import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type { Clock } from '@core/ports/Clock';
 import type { IdGenerator } from '@core/ports/IdGenerator';
 import type { SaveStorage } from '@core/ports/SaveStorage';
-import type { Command } from '@core/commands/Command';
+import type { Command, FrameSyncCommand } from '@core/commands/Command';
 import type { CommandResult } from '@core/engine/CommandResult';
 import { shouldAutosave, canSave } from '@core/engine/save-eligibility';
 import { transition } from '@core/engine/transition';
@@ -123,6 +123,19 @@ export class GameSession {
         // Storage failure must not block unsaved play; the game remains usable.
         this.lastAutosaveError = error;
       }
+    }
+    return result;
+  }
+
+  /**
+   * Synchronously applies a frame-sync command (player transform/facing).
+   * Frame sync never advances time, consumes RNG, emits events, or autosaves.
+   */
+  dispatchFrameSync(command: FrameSyncCommand): CommandResult {
+    const previous = this.getState();
+    const result = transition(previous, command, { content: this.content });
+    if (!result.error) {
+      this.state = result.state;
     }
     return result;
   }

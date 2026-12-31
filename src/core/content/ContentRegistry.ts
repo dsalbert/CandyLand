@@ -214,11 +214,18 @@ export class ContentRegistry {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     const district = this.districtsById.get(districtId);
     if (!district) return false;
-    const grid = this.collisionByTilemapKey.get(district.tilemapKey);
-    if (!grid) return false;
+    const bounds = district.bounds;
     if (
       x < 0 ||
       y < 0 ||
+      x >= bounds.widthPx ||
+      y >= bounds.heightPx
+    ) {
+      return false;
+    }
+    const grid = this.collisionByTilemapKey.get(district.tilemapKey);
+    if (!grid) return false;
+    if (
       x >= grid.width * grid.tileWidth ||
       y >= grid.height * grid.tileHeight
     ) {

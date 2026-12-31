@@ -150,7 +150,7 @@ function validateObjectMarker(
     push(path, 'Map object must be an object.');
     return;
   }
-  const rawType = object.class ?? object.type;
+  const rawType = object.type ?? object.class;
   if (
     rawType !== 'spawn' &&
     rawType !== 'npc' &&
@@ -271,6 +271,22 @@ function validateTilesets(
           `Tileset ${field} must be ${JSON.stringify(expected)} (got ${JSON.stringify(actual)}).`,
         );
       }
+    }
+    const image = tileset.image;
+    if (typeof image !== 'string' || image.trim().length === 0) {
+      push(
+        `${tsPath}.image`,
+        'Tileset image must be a non-empty relative path.',
+      );
+    } else if (
+      image.startsWith('/') ||
+      image.startsWith('\\') ||
+      /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(image)
+    ) {
+      push(
+        `${tsPath}.image`,
+        `Tileset image path '${image}' must be relative (no leading slash or URL scheme).`,
+      );
     }
   }
 }

@@ -1,19 +1,10 @@
 import Phaser from 'phaser';
 import { isWebGLAvailable } from '@platform/browser/webgl';
-
-const GAME_WIDTH = 640;
-const GAME_HEIGHT = 360;
-const GAME_BACKGROUND = '#120b1c';
-
-class BlankScene extends Phaser.Scene {
-  constructor() {
-    super('BlankScene');
-  }
-
-  create(): void {
-    this.cameras.main.setBackgroundColor(GAME_BACKGROUND);
-  }
-}
+import {
+  createCandyLandGame,
+  createGameContext,
+  DEFAULT_SEED,
+} from '@game/CandyLandGame';
 
 function showWebGLFallback(reason?: string): void {
   const app = document.getElementById('app');
@@ -46,6 +37,11 @@ function showWebGLFallback(reason?: string): void {
   app.replaceChildren(fallback);
 }
 
+function readSeed(): string {
+  const seed = new URLSearchParams(window.location.search).get('seed');
+  return seed && seed.length > 0 ? seed : DEFAULT_SEED;
+}
+
 function startGame(): void {
   if (!isWebGLAvailable()) {
     showWebGLFallback('WebGL is unavailable in this browser environment.');
@@ -53,18 +49,8 @@ function startGame(): void {
   }
 
   try {
-    const game = new Phaser.Game({
-      type: Phaser.WEBGL,
-      width: GAME_WIDTH,
-      height: GAME_HEIGHT,
-      parent: 'game-root',
-      backgroundColor: GAME_BACKGROUND,
-      render: {
-        antialias: false,
-        pixelArt: true,
-      },
-      scene: [BlankScene],
-    });
+    const context = createGameContext({ seed: readSeed() });
+    const game = createCandyLandGame(context);
 
     game.events.once(Phaser.Core.Events.READY, () => {
       if (!(game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer)) {

@@ -34,7 +34,12 @@ export const downtownMapContract: TiledMapContract = {
       type: 'tilelayer',
       width: MAP_WIDTH,
       height: MAP_HEIGHT,
-      data: Array.from({ length: MAP_WIDTH * MAP_HEIGHT }, () => 1),
+      data: Array.from({ length: MAP_WIDTH * MAP_HEIGHT }, (_, index) => {
+        const x = index % MAP_WIDTH;
+        const y = Math.floor(index / MAP_WIDTH);
+        const isSidewalkRow = y === 2 || y === 3 || y === 6 || y === 7 || y === 10;
+        return isSidewalkRow && x >= 2 && x <= 17 ? 2 : 1;
+      }),
       visible: true,
     },
     {

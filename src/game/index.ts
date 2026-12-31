@@ -1,2 +1,9 @@
-// Phaser game layer scaffold. Scenes, world systems, and input live here.
-export {};
+export * from './GameStore';
+export * from './PhaserEventBridge';
+export * from './gameContext';
+export * from './input/InputMap';
+export * from './world/CollisionLayers';
+export * from './world/InteractionController';
+export * from './world/PlayerController';
+export * from './world/map-markers';
+export * from './world/tileset-contract';

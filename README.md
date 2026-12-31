@@ -109,7 +109,7 @@ Notes for container use:
 - Compose publishes `127.0.0.1:5173` and `127.0.0.1:4173` by default. Set `OPENCODE_DEV_BIND=0.0.0.0` to expose them on the host network.
 - The Dockerfile asserts Node.js `>=22.20.0` at image build time.
 
-Verification limits in the agent container: the `docker` CLI is unavailable, so Docker-level verification (`docker compose config`/image build) is a host-side step; `Dockerfile` and `docker-compose.yml` were reviewed statically and the Node assertion was tested locally. No browser binary is installed either, so live WebGL canvas rendering, DOM fallback display, and browser console-error checks remain host/manual QA; the automated checks cover the production build and static nested-subpath asset serving only.
+Verification limits in the agent container: the `docker` CLI is unavailable, so Docker-level verification (`docker compose config`/image build) is a host-side step; `Dockerfile` and `docker-compose.yml` were reviewed statically and the Node assertion was tested locally. No browser binary is installed either, so live WebGL canvas rendering, DOM fallback display, nested-subpath serving, and browser console-error checks remain host/manual QA. Automated checks cover the production build, unit/content/integration tests, typechecking, lint, boundaries, and OpenSpec validation; no automated nested-subpath browser check is claimed.
 
 ## OpenSpec workflow
 

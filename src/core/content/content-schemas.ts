@@ -248,4 +248,6 @@ export const REQUIRED_TILESET_CONTRACT = {
   spacing: 0,
   tilecount: 64,
   columns: 8,
+  imagewidth: 128,
+  imageheight: 128,
 } as const;
