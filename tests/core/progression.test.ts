@@ -296,7 +296,8 @@ describe('LEARN_SKILL', () => {
       },
       {
         state: mutateState(base, (draft) => {
-          draft.status = 'arrested';
+          draft.status = 'jailed';
+          draft.jail = { releaseDay: 2, bailAmount: 100 };
         }),
         command: learn(smoothTalker),
         code: 'INVALID_STATUS',
@@ -313,11 +314,13 @@ describe('LEARN_SKILL', () => {
       expect(result.events).toEqual([]);
     }
 
-    for (const status of ['policeEncounter', 'arrested'] as const) {
+    for (const status of ['policeEncounter', 'jailed'] as const) {
       const nonPlaying = mutateState(base, (draft) => {
         draft.status = status;
         if (status === 'policeEncounter') {
           draft.police.encounterId = 'encounter-1';
+        } else {
+          draft.jail = { releaseDay: 2, bailAmount: 100 };
         }
       });
       const snapshot = JSON.parse(JSON.stringify(nonPlaying));

@@ -16,6 +16,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value);
+}
+
 function cloneRecordMap(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? { ...value } : undefined;
 }
@@ -121,6 +125,77 @@ export function migrateV2ToV3(
   };
 }
 
+/**
+ * Schema 3 -> 4: replace the terminal `arrested` status with deterministic
+ * `jailed` booking terms/confiscation/heat reset using active content balance.
+ * Playing and policeEncounter states are preserved unchanged without adding
+ * `jail`, and malformed legacy booking fields are left untouched so
+ * post-migration validation rejects them instead of the migration throwing.
+ */
+export function migrateV3ToV4(
+  envelope: RawSaveEnvelope,
+  context?: MigrationContext,
+): RawSaveEnvelope {
+  if (!context?.content) {
+    throw new SaveError(
+      'migration-missing',
+      'Schema migration 3 -> 4 requires an active content registry.',
+    );
+  }
+  const content = context.content;
+  const jailBalance = content.balance.jail;
+  const state = isRecord(envelope.state) ? { ...envelope.state } : envelope.state;
+
+  if (isRecord(state) && state.status === 'arrested') {
+    state.status = 'jailed';
+    const clock = isRecord(state.clock) ? state.clock : undefined;
+    if (clock && isInteger(clock.day) && clock.day >= 1) {
+      state.jail = {
+        releaseDay: clock.day + jailBalance.sentenceDays,
+        bailAmount: jailBalance.bailCost,
+      };
+    }
+
+    if (isInteger(state.money) && state.money >= 0) {
+      const moneyConfiscated = Math.floor(
+        (state.money * jailBalance.confiscateMoneyPercent) / 100,
+      );
+      state.money = Math.max(0, state.money - moneyConfiscated);
+    }
+
+    if (isRecord(state.inventory)) {
+      const inventory: Record<string, unknown> = { ...state.inventory };
+      for (const item of content.listItems()) {
+        if (item.kind !== 'candy') continue;
+        if (!Object.prototype.hasOwnProperty.call(inventory, item.id)) continue;
+        const quantity = inventory[item.id];
+        if (!isInteger(quantity) || quantity <= 0) continue;
+        const confiscated = Math.floor(
+          (quantity * jailBalance.confiscateCandyPercent) / 100,
+        );
+        if (confiscated <= 0) continue;
+        const remaining = quantity - confiscated;
+        if (remaining === 0) {
+          delete inventory[item.id];
+        } else {
+          inventory[item.id] = remaining;
+        }
+      }
+      state.inventory = inventory;
+    }
+
+    if (isInteger(state.heat) && state.heat >= 0 && state.heat <= 100) {
+      state.heat = Math.min(state.heat, jailBalance.heatAfterBooking);
+    }
+  }
+
+  return {
+    ...envelope,
+    schemaVersion: 4,
+    state,
+  };
+}
+
 export class MigrationRegistry {
   private readonly migrations = new Map<number, EnvelopeMigration>();
 
@@ -187,6 +262,7 @@ export function createDefaultMigrationRegistry(): MigrationRegistry {
   const registry = new MigrationRegistry();
   registry.register(1, migrateV1ToV2);
   registry.register(2, migrateV2ToV3);
+  registry.register(3, migrateV3ToV4);
   return registry;
 }
 

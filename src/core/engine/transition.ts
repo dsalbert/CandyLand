@@ -1,14 +1,17 @@
 import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type {
   AcceptArrestCommand,
+  BribePoliceCommand,
   BuyCandyStockCommand,
   Command,
   DonateCharityCommand,
   LearnSkillCommand,
   OfferBribeCommand,
+  PayBailCommand,
   RestOrAdvanceTimeCommand,
   RunPassiveSaleCommand,
   SellCandyCommand,
+  ServeJailTimeCommand,
   SetPlayerFacingCommand,
   SyncPlayerTransformCommand,
   TravelToDistrictCommand,
@@ -26,6 +29,12 @@ import {
   unlockChannelHandler,
 } from '@core/systems/channel-system';
 import { acceptArrestHandler, offerBribeHandler } from '@core/systems/police-system';
+import {
+  applyPassiveHeatDecay,
+  bribePoliceHandler,
+  payBailHandler,
+  serveJailTimeHandler,
+} from '@core/systems/justice-system';
 import { learnSkillHandler } from '@core/systems/progression-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
@@ -47,6 +56,9 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
   'DONATE_CHARITY',
   'OFFER_BRIBE',
   'ACCEPT_ARREST',
+  'BRIBE_POLICE',
+  'PAY_BAIL',
+  'SERVE_JAIL_TIME',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
   'UNLOCK_CHANNEL',
@@ -56,6 +68,7 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
 ]);
 
 const ENCOUNTER_COMMAND_TYPES = new Set<string>(['OFFER_BRIBE', 'ACCEPT_ARREST']);
+const JAIL_COMMAND_TYPES = new Set<string>(['PAY_BAIL', 'SERVE_JAIL_TIME']);
 
 function isFacing(value: unknown): value is Facing {
   return typeof value === 'string' && (FACINGS as readonly string[]).includes(value);
@@ -128,31 +141,38 @@ export function transition(
     );
   }
 
-  if (state.status === 'arrested') {
-    return commandError(
-      state,
-      'INVALID_STATUS',
-      'All commands are blocked while arrested.',
-    );
-  }
-  if (state.status === 'policeEncounter' && !ENCOUNTER_COMMAND_TYPES.has(rawType)) {
-    return commandError(
-      state,
-      'INVALID_STATUS',
-      'Only OFFER_BRIBE and ACCEPT_ARREST are allowed during a police encounter.',
-    );
-  }
-  if (
-    state.status === 'playing' &&
-    ENCOUNTER_COMMAND_TYPES.has(rawType)
-  ) {
-    return commandError(
-      state,
-      'INVALID_STATUS',
-      `${rawType} is only valid during a police encounter.`,
-    );
-  }
-  if (state.status !== 'playing' && state.status !== 'policeEncounter') {
+  if (state.status === 'jailed') {
+    if (!JAIL_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        'Only PAY_BAIL and SERVE_JAIL_TIME are allowed while jailed.',
+      );
+    }
+  } else if (state.status === 'policeEncounter') {
+    if (!ENCOUNTER_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        'Only OFFER_BRIBE and ACCEPT_ARREST are allowed during a police encounter.',
+      );
+    }
+  } else if (state.status === 'playing') {
+    if (ENCOUNTER_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        `${rawType} is only valid during a police encounter.`,
+      );
+    }
+    if (JAIL_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        `${rawType} is only valid while jailed.`,
+      );
+    }
+  } else {
     return commandError(state, 'INVALID_STATUS', `Unsupported game status '${String(state.status)}'.`);
   }
 
@@ -176,6 +196,15 @@ export function transition(
     case 'ACCEPT_ARREST':
       result = acceptArrestHandler(state, command as AcceptArrestCommand, content);
       break;
+    case 'BRIBE_POLICE':
+      result = bribePoliceHandler(state, command as BribePoliceCommand, content);
+      break;
+    case 'PAY_BAIL':
+      result = payBailHandler(state, command as PayBailCommand, content);
+      break;
+    case 'SERVE_JAIL_TIME':
+      result = serveJailTimeHandler(state, command as ServeJailTimeCommand, content);
+      break;
     case 'REST_OR_ADVANCE_TIME':
       result = restOrAdvanceTimeHandler(state, command as RestOrAdvanceTimeCommand, content);
       break;
@@ -198,21 +227,40 @@ export function transition(
       return commandError(state, 'UNKNOWN_COMMAND', `Unknown command '${rawType}'.`);
   }
 
-  if (
-    !result.error &&
-    result.state.status === 'playing' &&
-    result.state.clock.day > state.clock.day
-  ) {
-    const upkeepEvents = applyDailyUpkeep(
-      result.state,
-      state.clock.day,
-      content,
-    );
-    if (upkeepEvents.length > 0) {
-      result = {
-        ...result,
-        events: [...result.events, ...upkeepEvents],
-      };
+  if (!result.error) {
+    if (
+      result.state.status === 'playing' &&
+      result.state.clock.day > state.clock.day
+    ) {
+      const upkeepEvents = applyDailyUpkeep(
+        result.state,
+        state.clock.day,
+        content,
+      );
+      if (upkeepEvents.length > 0) {
+        result = {
+          ...result,
+          events: [...result.events, ...upkeepEvents],
+        };
+      }
+    }
+    if (state.status === 'playing' && result.state.status === 'playing') {
+      const clockAdvanced =
+        result.state.clock.day !== state.clock.day ||
+        result.state.clock.minutes !== state.clock.minutes;
+      if (clockAdvanced) {
+        const decayEvents = applyPassiveHeatDecay(
+          result.state,
+          state.clock,
+          content,
+        );
+        if (decayEvents.length > 0) {
+          result = {
+            ...result,
+            events: [...result.events, ...decayEvents],
+          };
+        }
+      }
     }
   }
   return result;

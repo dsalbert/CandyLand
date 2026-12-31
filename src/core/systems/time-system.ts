@@ -54,6 +54,10 @@ export function getActionTimeCostMinutes(
       return balance.charityTimeCostMinutes;
     case 'OFFER_BRIBE':
       return balance.bribeTimeCostMinutes;
+    case 'BRIBE_POLICE':
+      return balance.bribeTimeCostMinutes;
+    case 'PAY_BAIL':
+      return balance.jail.bailTimeCostMinutes;
     case 'REST_OR_ADVANCE_TIME':
       return balance.restTimeCostMinutes;
     case 'TRAVEL_TO_DISTRICT':

@@ -176,7 +176,7 @@ describe('headless gameplay integration flows', () => {
     );
   });
 
-  it('resolves a failed bribe to arrest and blocks further run actions', async () => {
+  it('resolves a failed bribe to jail and blocks further run actions', async () => {
     const seed = findSeed(
       (rolls) => rolls[0]! < 0.65 && rolls[1]! >= 0.55,
       2,
@@ -200,10 +200,14 @@ describe('headless gameplay integration flows', () => {
     expect(sale.state.status).toBe('policeEncounter');
     const bribe = await session.dispatch({ type: 'OFFER_BRIBE' });
     expect(bribe.error).toBeUndefined();
-    expect(bribe.state.status).toBe('arrested');
-    expect(bribe.state.money).toBe(sale.state.money);
+    expect(bribe.state.status).toBe('jailed');
+    expect(bribe.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(bribe.state.money).toBe(
+      sale.state.money - Math.floor((sale.state.money * 25) / 100),
+    );
+    expect(bribe.state.heat).toBe(25);
     expect(bribe.events.map((event) => event.type)).toEqual(
-      expect.arrayContaining(['BribeRejected', 'PlayerArrested']),
+      expect.arrayContaining(['BribeRejected', 'PlayerArrested', 'JailBooked']),
     );
 
     const blocked = await session.dispatch({
@@ -217,7 +221,7 @@ describe('headless gameplay integration flows', () => {
     expect(blocked.state).toEqual(bribe.state);
   });
 
-  it('resolves a police encounter by accepting arrest', async () => {
+  it('resolves a police encounter by accepting arrest into jail', async () => {
     const content = createTestRegistry();
     const state = mutateState(createTestState('candyland', content), (draft) => {
       draft.heat = 99;
@@ -237,10 +241,16 @@ describe('headless gameplay integration flows', () => {
     const snapshot = JSON.parse(JSON.stringify(sale.state));
     const arrest = await session.dispatch({ type: 'ACCEPT_ARREST' });
     expect(arrest.error).toBeUndefined();
-    expect(arrest.state.status).toBe('arrested');
-    expect(arrest.state.money).toBe(snapshot.money);
+    expect(arrest.state.status).toBe('jailed');
+    expect(arrest.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(arrest.state.money).toBe(
+      snapshot.money - Math.floor((snapshot.money * 25) / 100),
+    );
+    expect(arrest.state.heat).toBe(25);
     expect(arrest.state.rng).toEqual(snapshot.rng);
     expect(arrest.state.clock).toEqual(snapshot.clock);
-    expect(arrest.events.map((event) => event.type)).toEqual(['PlayerArrested']);
+    expect(arrest.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(['PlayerArrested', 'JailBooked']),
+    );
   });
 });

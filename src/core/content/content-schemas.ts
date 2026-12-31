@@ -146,6 +146,7 @@ export interface BalanceConfig {
   xpPerSuccessfulSale: number;
   xpPerLevel: number;
   learnSkillTimeCostMinutes: number;
+  heatDecayMinutesPerPoint: number;
   heatThreshold: number;
   maxReputation: number;
   maxInventoryPerItem: number;
@@ -153,6 +154,21 @@ export interface BalanceConfig {
     cost: number;
     successChance: number;
     heatReduction: number;
+  };
+  proactiveBribe: {
+    cost: number;
+    successChance: number;
+    heatReduction: number;
+    failureHeatIncrease: number;
+    minHeat: number;
+  };
+  jail: {
+    sentenceDays: number;
+    bailCost: number;
+    bailTimeCostMinutes: number;
+    confiscateMoneyPercent: number;
+    confiscateCandyPercent: number;
+    heatAfterBooking: number;
   };
   charity: {
     moneyPerHeatPoint: number;

@@ -8,8 +8,10 @@ import {
   SaveManager,
   SaveStorageError,
   channelId,
+  itemId,
   migrateV1ToV2,
   migrateV2ToV3,
+  migrateV3ToV4,
   npcId,
   parseEnvelope,
   serializeEnvelope,
@@ -319,7 +321,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     expect(parsed.state).toEqual(state);
   });
 
-  it('blocks manual and auto saves during policeEncounter and arrested', async () => {
+  it('blocks manual and auto saves during policeEncounter and jailed', async () => {
     const { manager, storage } = createHarness();
     const content = createTestRegistry();
     const playing = createTestState('save-block', content);
@@ -331,10 +333,11 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
       draft.heat = 100;
       draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
     });
-    const arrested = mutateState(playing, (draft) => {
-      draft.status = 'arrested';
+    const jailed = mutateState(playing, (draft) => {
+      draft.status = 'jailed';
+      draft.jail = { releaseDay: 2, bailAmount: 100 };
     });
-    for (const blocked of [encounter, arrested]) {
+    for (const blocked of [encounter, jailed]) {
       await expect(manager.save('slot-1', blocked)).rejects.toMatchObject({
         code: 'not-saveable',
       });
@@ -374,6 +377,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     }));
     migrations.register(1, migrateV1ToV2);
     migrations.register(2, migrateV2ToV3);
+    migrations.register(3, migrateV3ToV4);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const listed = await manager.listSlots();
     expect(listed[0]).toMatchObject({
@@ -407,7 +411,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(1);
-    expect(loaded.envelope.schemaVersion).toBe(3);
+    expect(loaded.envelope.schemaVersion).toBe(4);
     expect(loaded.envelope.saveId).toBe('save-legacy-v1');
     expect(loaded.envelope.contentVersion).toBe('1.0.0');
     expect(loaded.state.districts).toEqual({
@@ -461,10 +465,11 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
       return { ...envelope, schemaVersion: 2 };
     });
     migrations.register(2, migrateV2ToV3);
+    migrations.register(3, migrateV3ToV4);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const loaded = await manager.load('slot-1');
     expect(seen).toEqual([content.version]);
-    expect(loaded.envelope.schemaVersion).toBe(3);
+    expect(loaded.envelope.schemaVersion).toBe(4);
   });
 
   it('rejects current-schema saves missing runtime entries or containing unknown districts', async () => {
@@ -488,6 +493,71 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     await expect(manager.load('slot-1')).rejects.toThrow(/Missing runtime state.*uptown/);
     await expect(manager.load('slot-2')).rejects.toThrow(/unknown district 'ghost'/);
+  });
+
+  it('loads legacy v3 arrested saves as jailed without rewriting storage and rejects invalid jail states', async () => {
+    const content = createTestRegistry();
+    const legacyState = mutateState(createTestState('v3-load-arrested', content), (draft) => {
+      (draft as unknown as Record<string, unknown>).status = 'arrested';
+      draft.money = 100;
+      draft.heat = 100;
+      draft.inventory = { [itemId('sour-strawberry')]: 10 };
+      draft.rng = { s: 777777 };
+    });
+    const legacyRaw = JSON.stringify(
+      makeEnvelope(legacyState, {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+        saveId: 'save-v3-load',
+      }),
+    );
+    const storage = new InMemorySaveStorage({ initialRaw: { 'slot-1': legacyRaw } });
+    const { manager } = createHarness({ content, storage });
+    const loaded = await manager.load('slot-1');
+    expect(loaded.migratedFromVersion).toBe(3);
+    expect(loaded.envelope.schemaVersion).toBe(4);
+    expect(loaded.envelope.contentVersion).toBe('1.3.0');
+    expect(loaded.envelope.saveId).toBe('save-v3-load');
+    expect(loaded.state.status).toBe('jailed');
+    expect(loaded.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(loaded.state.money).toBe(75);
+    expect(loaded.state.inventory).toEqual({ [itemId('sour-strawberry')]: 5 });
+    expect(loaded.state.heat).toBe(25);
+    expect(loaded.state.rng).toEqual({ s: 777777 });
+    expect(storage.getRaw('slot-1')).toBe(legacyRaw);
+
+    const v3Playing = mutateState(createTestState('v3-load-playing', content), (draft) => {
+      draft.money = 88;
+      draft.heat = 13;
+      draft.clock = { day: 2, minutes: 600 };
+    });
+    const v3PlayingRaw = JSON.stringify(
+      makeEnvelope(v3Playing, {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+        saveId: 'save-v3-playing-load',
+      }),
+    );
+    storage.setRaw('slot-3', v3PlayingRaw);
+    const loadedPlaying = await manager.load('slot-3');
+    expect(loadedPlaying.migratedFromVersion).toBe(3);
+    expect(loadedPlaying.envelope.schemaVersion).toBe(4);
+    expect(loadedPlaying.envelope.contentVersion).toBe('1.3.0');
+    expect(loadedPlaying.envelope.saveId).toBe('save-v3-playing-load');
+    expect(loadedPlaying.state).toEqual(v3Playing);
+    expect(
+      Object.prototype.hasOwnProperty.call(loadedPlaying.state, 'jail'),
+    ).toBe(false);
+    expect(storage.getRaw('slot-3')).toBe(v3PlayingRaw);
+
+    const invalidJail = mutateState(createTestState('bad-jail-load', content), (draft) => {
+      draft.status = 'jailed';
+    });
+    const invalidRaw = serializeEnvelope(makeEnvelope(invalidJail));
+    storage.setRaw('slot-2', invalidRaw);
+    await expect(manager.load('slot-2')).rejects.toMatchObject({ code: 'invalid-state' });
+    await expect(manager.load('slot-2')).rejects.toThrow(/jail/);
+    expect(storage.getRaw('slot-2')).toBe(invalidRaw);
   });
 
   it('rejects unsupported newer versions without modifying stored data', async () => {

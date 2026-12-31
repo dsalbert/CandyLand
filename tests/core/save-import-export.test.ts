@@ -11,9 +11,11 @@ import {
   itemId,
   migrateV1ToV2,
   migrateV2ToV3,
+  migrateV3ToV4,
   npcId,
   parseEnvelope,
   serializeEnvelope,
+  transition,
   type GameState,
 } from '@core/index';
 import { CONTENT_VERSION } from '@content/index';
@@ -224,6 +226,7 @@ describe('save export and import', () => {
     }));
     migrations.register(1, migrateV1ToV2);
     migrations.register(2, migrateV2ToV3);
+    migrations.register(3, migrateV3ToV4);
     const { manager } = createManager(new InMemorySaveStorage(), migrations);
     const imported = await manager.importSave(JSON.stringify(oldEnvelope), 'slot-2');
     expect(imported.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
@@ -245,7 +248,7 @@ describe('save export and import', () => {
     const existing = await manager.save('slot-3', createTestState('existing', content));
     expect(existing.slotId).toBe('slot-3');
     const imported = await manager.importSave(fixtureRaw, 'slot-3');
-    expect(imported.schemaVersion).toBe(3);
+    expect(imported.schemaVersion).toBe(4);
     expect(imported.slotId).toBe('slot-3');
     expect(imported.saveId).toBe('save-legacy-v1');
     expect(imported.savedAt).toBe('2026-06-01T10:00:00.000Z');
@@ -270,6 +273,97 @@ describe('save export and import', () => {
     expect(loaded.envelope.slotId).toBe('slot-3');
     expect(loaded.envelope.saveId).toBe('save-legacy-v1');
     expect(loaded.state).toEqual(imported.state);
+  });
+
+  it('imports a legacy schema v3 arrested save as jailed and preserves stored data until save', async () => {
+    const content = createTestRegistry();
+    const legacyState = mutateState(createTestState('v3-import-arrested', content), (draft) => {
+      (draft as unknown as Record<string, unknown>).status = 'arrested';
+      draft.clock = { day: 2, minutes: 600 };
+      draft.money = 100;
+      draft.heat = 100;
+      draft.inventory = { [itemId('sour-strawberry')]: 10 };
+      draft.rng = { s: 55555 };
+    });
+    const legacyRaw = JSON.stringify(
+      makeEnvelope(legacyState, {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+        saveId: 'save-v3-arrested-import',
+      }),
+    );
+    const storage = new InMemorySaveStorage({ initialRaw: { 'slot-1': legacyRaw } });
+    const { manager } = createManager(storage);
+
+    const imported = await manager.importSave(legacyRaw, 'slot-2');
+    expect(imported.schemaVersion).toBe(4);
+    expect(imported.contentVersion).toBe('1.3.0');
+    expect(imported.slotId).toBe('slot-2');
+    expect(imported.state.status).toBe('jailed');
+    expect(imported.state.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(imported.state.money).toBe(75);
+    expect(imported.state.inventory).toEqual({ [itemId('sour-strawberry')]: 5 });
+    expect(imported.state.heat).toBe(25);
+    expect(imported.state.rng).toEqual({ s: 55555 });
+
+    const loaded = await manager.load('slot-1');
+    expect(loaded.migratedFromVersion).toBe(3);
+    expect(loaded.envelope.schemaVersion).toBe(4);
+    expect(loaded.state).toEqual(imported.state);
+    expect(storage.getRaw('slot-1')).toBe(legacyRaw);
+
+    await expect(manager.save('slot-3', loaded.state)).rejects.toMatchObject({
+      code: 'not-saveable',
+    });
+    const released = transition(
+      loaded.state,
+      { type: 'SERVE_JAIL_TIME' },
+      { content },
+    );
+    expect(released.state.status).toBe('playing');
+    await manager.save('slot-3', released.state);
+    const savedRaw = storage.getRaw('slot-3');
+    expect(savedRaw).toBeDefined();
+    expect(JSON.parse(savedRaw!) as { schemaVersion: number }).toMatchObject({
+      schemaVersion: 4,
+    });
+    expect(storage.getRaw('slot-1')).toBe(legacyRaw);
+  });
+
+  it('rejects invalid jailed states and future versions without overwriting target slots', async () => {
+    const { manager, storage, content } = createManager();
+    const original = await manager.save('slot-3', createTestState('target-jail', content));
+    const rawBefore = storage.getRaw('slot-3')!;
+
+    const jailedWithoutTerms = mutateState(createTestState('bad-jail', content), (draft) => {
+      draft.status = 'jailed';
+    });
+    const jailedBelowClock = mutateState(createTestState('bad-jail-terms', content), (draft) => {
+      draft.clock = { day: 3, minutes: 480 };
+      draft.status = 'jailed';
+      draft.jail = { releaseDay: 2, bailAmount: 100 };
+    });
+    const nonJailedWithJail = mutateState(createTestState('stray-jail', content), (draft) => {
+      draft.jail = { releaseDay: 2, bailAmount: 100 };
+    });
+    const badEnvelopes = [jailedWithoutTerms, jailedBelowClock, nonJailedWithJail];
+    for (const state of badEnvelopes) {
+      const json = serializeEnvelope(makeEnvelope(state));
+      await expect(manager.importSave(json, 'slot-3')).rejects.toThrow(/jail/);
+      expect(storage.getRaw('slot-3')).toBe(rawBefore);
+    }
+
+    const future = serializeEnvelope(
+      makeEnvelope(createTestState('future', content), {
+        schemaVersion: CURRENT_SCHEMA_VERSION + 1,
+      }),
+    );
+    await expect(manager.importSave(future, 'slot-3')).rejects.toMatchObject({
+      code: 'unsupported-schema-version',
+    });
+    expect(storage.getRaw('slot-3')).toBe(rawBefore);
+    const stillThere = await manager.load('slot-3');
+    expect(stillThere.envelope.saveId).toBe(original.saveId);
   });
 
   it('rejects current-schema saves missing runtime entries or with unknown content', async () => {
@@ -385,7 +479,7 @@ describe('GameSession load and active-session export', () => {
     expect(envelope.contentVersion).toBe(CONTENT_VERSION);
     expect(content.version).toBe(CONTENT_VERSION);
     expect(envelope.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(envelope.schemaVersion).toBe(3);
+    expect(envelope.schemaVersion).toBe(4);
     expect(envelope.state).toEqual(state);
     expect(envelope.playtimeMs).toBe(0);
   });

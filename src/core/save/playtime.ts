@@ -17,8 +17,8 @@ export function carryForwardPlaytime(
 
 /**
  * Playtime accumulates while a session is active and the tab is visible.
- * Arrested runs are paused; title/pause handling is supplied by the caller.
+ * Jailed runs are paused; title/pause handling is supplied by the caller.
  */
 export function isPlaytimeActive(status: GameStatus, visible: boolean): boolean {
-  return visible && status !== 'arrested';
+  return visible && status !== 'jailed';
 }

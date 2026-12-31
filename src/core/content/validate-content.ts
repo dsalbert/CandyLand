@@ -349,6 +349,7 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
   checkNumberRange(balance.xpPerSuccessfulSale, 'balance.xpPerSuccessfulSale', 'xpPerSuccessfulSale', 0, undefined, true, push);
   checkNumberRange(balance.xpPerLevel, 'balance.xpPerLevel', 'xpPerLevel', 1, undefined, true, push);
   checkNumberRange(balance.learnSkillTimeCostMinutes, 'balance.learnSkillTimeCostMinutes', 'learnSkillTimeCostMinutes', 0, undefined, true, push);
+  checkNumberRange(balance.heatDecayMinutesPerPoint, 'balance.heatDecayMinutesPerPoint', 'heatDecayMinutesPerPoint', 1, undefined, true, push);
   if (balance.heatThreshold !== 100) {
     push('balance.heatThreshold', 'heatThreshold must be 100 for the vertical slice.');
   }
@@ -367,6 +368,108 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
         'bribe.heatReduction must be an integer >= 1.',
       );
     }
+  }
+
+  const belowThresholdMax =
+    isFiniteNumber(balance.heatThreshold) && balance.heatThreshold >= 1
+      ? balance.heatThreshold - 1
+      : 99;
+
+  const proactiveBribe = balance.proactiveBribe as
+    | Partial<BalanceConfig['proactiveBribe']>
+    | undefined;
+  if (!isRecord(proactiveBribe)) {
+    push('balance.proactiveBribe', 'Proactive bribe configuration must be an object.');
+  } else {
+    checkNumberRange(
+      proactiveBribe.cost,
+      'balance.proactiveBribe.cost',
+      'proactiveBribe.cost',
+      1,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      proactiveBribe.successChance,
+      'balance.proactiveBribe.successChance',
+      'proactiveBribe.successChance',
+      0,
+      1,
+      false,
+      push,
+    );
+    checkNumberRange(
+      proactiveBribe.heatReduction,
+      'balance.proactiveBribe.heatReduction',
+      'proactiveBribe.heatReduction',
+      1,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      proactiveBribe.failureHeatIncrease,
+      'balance.proactiveBribe.failureHeatIncrease',
+      'proactiveBribe.failureHeatIncrease',
+      1,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      proactiveBribe.minHeat,
+      'balance.proactiveBribe.minHeat',
+      'proactiveBribe.minHeat',
+      1,
+      belowThresholdMax,
+      true,
+      push,
+    );
+  }
+
+  const jail = balance.jail as Partial<BalanceConfig['jail']> | undefined;
+  if (!isRecord(jail)) {
+    push('balance.jail', 'Jail configuration must be an object.');
+  } else {
+    checkNumberRange(jail.sentenceDays, 'balance.jail.sentenceDays', 'jail.sentenceDays', 1, undefined, true, push);
+    checkNumberRange(jail.bailCost, 'balance.jail.bailCost', 'jail.bailCost', 1, undefined, true, push);
+    checkNumberRange(
+      jail.bailTimeCostMinutes,
+      'balance.jail.bailTimeCostMinutes',
+      'jail.bailTimeCostMinutes',
+      0,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      jail.confiscateMoneyPercent,
+      'balance.jail.confiscateMoneyPercent',
+      'jail.confiscateMoneyPercent',
+      0,
+      100,
+      true,
+      push,
+    );
+    checkNumberRange(
+      jail.confiscateCandyPercent,
+      'balance.jail.confiscateCandyPercent',
+      'jail.confiscateCandyPercent',
+      0,
+      100,
+      true,
+      push,
+    );
+    checkNumberRange(
+      jail.heatAfterBooking,
+      'balance.jail.heatAfterBooking',
+      'jail.heatAfterBooking',
+      0,
+      belowThresholdMax,
+      true,
+      push,
+    );
   }
 
   const charity = balance.charity as Partial<BalanceConfig['charity']> | undefined;
