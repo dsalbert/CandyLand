@@ -41,7 +41,7 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 
 ## Technology
 
-- **Stack:** TypeScript + Vite + Phaser 4.3 (WebGL), with in-canvas Phaser UI for the first version at a `640×360` logical resolution (`320×180` world view) and a bitmap font.
+- **Stack:** TypeScript 7.1 + Vite 8.4 + Vitest 5.1 + Phaser 4.3 (WebGL), with in-canvas Phaser UI for the first version at a `640×360` logical resolution (`320×180` world view) and a bitmap font.
 - **Architecture:** Framework-agnostic simulation core using commands, events, serializable state, action-based time, seeded `mulberry32` RNG, content validation, and versioned saves. Ports live in `src/core/ports/`.
 - **Presentation:** Phaser scenes/Tiled maps for the city; reusable canvas UI widgets for HUD, dialogue, inventory, sales, supplier, save/load, police, charity, and arrest screens.
 - **Persistence:** JSON save envelope behind a storage port; `localStorage` for the MVP, IndexedDB later if needed; JSON export/import with explicit target-slot handling; three manual slots plus one autosave slot.
@@ -55,7 +55,7 @@ Inventory stores stackable candy and consumable item quantities. Unlockable asse
 
 The original `add-vertical-slice` plan was split into four sequential changes:
 
-1. [`bootstrap-project`](openspec/changes/bootstrap-project/) — toolchain, `base: './'`, core boundary enforcement, Docker alignment.
+1. [`bootstrap-project`](openspec/changes/bootstrap-project/) — toolchain, `base: './'`, core boundary enforcement, Docker alignment (implemented; archive after review).
 2. [`add-simulation-core`](openspec/changes/add-simulation-core/) — pure deterministic rules, clocks, RNG, content validation, inventory/sales/risk/save contracts.
 3. [`add-world-exploration`](openspec/changes/add-world-exploration/) — Tiled map contract, movement/collision/camera, interaction targets, transform sync.
 4. [`add-canvas-ui-and-saves`](openspec/changes/add-canvas-ui-and-saves/) — canvas UI, dialogue choices, all screens, browser saves, audio, QA.

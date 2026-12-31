@@ -7,8 +7,8 @@ CandyLand is a browser-playable, 16-bit-style city sales and risk RPG.
 - Technical architecture: [`docs/architecture.md`](docs/architecture.md)
 - Architecture critique and resolution map: [`ARCHITECTURE_CRITICE.md`](ARCHITECTURE_CRITICE.md)
 - Product notes: [`NOTES.md`](NOTES.md)
-- Active OpenSpec changes (implement in order):
-  1. [`openspec/changes/bootstrap-project/`](openspec/changes/bootstrap-project/)
+- OpenSpec changes (implement in order):
+  1. [`openspec/changes/bootstrap-project/`](openspec/changes/bootstrap-project/) — scaffold/toolchain (implemented; archive after review)
   2. [`openspec/changes/add-simulation-core/`](openspec/changes/add-simulation-core/)
   3. [`openspec/changes/add-world-exploration/`](openspec/changes/add-world-exploration/)
   4. [`openspec/changes/add-canvas-ui-and-saves/`](openspec/changes/add-canvas-ui-and-saves/)
@@ -17,7 +17,7 @@ CandyLand is a browser-playable, 16-bit-style city sales and risk RPG.
 
 `Dockerfile` and `docker-compose.yml` define the reproducible development and runtime environment.
 
-**Agent environment:** Agents operate *inside* the project container defined by `Dockerfile` and `docker-compose.yml`, not on the host. The `docker` CLI is not available in this environment, so commands such as `docker build`, `docker compose config`, and `docker compose up` cannot be run. Do not block on or repeatedly attempt Docker commands: update `Dockerfile`/`docker-compose.yml` when required, verify everything that can be checked locally (for example Node version-assertion expressions or static config review), and explicitly record that Docker-level verification was skipped because `docker` is unavailable. Host-side Docker commands are for human operators only.
+**Agent environment:** Agents operate *inside* the project container defined by `Dockerfile` and `docker-compose.yml`, not on the host. The `docker` CLI is not available in this environment, so commands such as `docker build`, `docker compose config`, and `docker compose up` cannot be run. Do not block on or repeatedly attempt Docker commands: update `Dockerfile`/`docker-compose.yml` when required, verify everything that can be checked locally (for example Node version-assertion expressions or static config review), and explicitly record that Docker-level verification was skipped because `docker` is unavailable. Host-side Docker commands are for human operators only. No browser binary is installed in the agent container either: live WebGL canvas rendering, fallback display, and browser console-error checks are skipped locally and remain host/manual QA.
 
 Any change that adds, removes, upgrades, or configures the following MUST update `Dockerfile` and/or `docker-compose.yml` in the same change:
 
@@ -32,9 +32,12 @@ Project JavaScript/TypeScript libraries belong in `package.json` and `package-lo
 
 The container root filesystem is read-only. npm cache and logs are redirected under `/home/node/.cache`, and the Vite/preview servers must bind to `0.0.0.0` inside the container. Compose publishes ports `5173` and `4173` to loopback on the host by default.
 
+The toolchain is Node `>=22.20.0`, TypeScript 7.1 (`typescript`), Vite 8.4, Vitest 5.1, Phaser 4.3 (WebGL), and ESLint with `typescript-eslint >=8.78.0`. Because the typescript-eslint 8.x parser still loads the classic TypeScript API, `.npmrc` enables legacy peer resolution, `typescript6` is installed as a parser-only alias in `devDependencies`, and `scripts/eslint-ts6-compat.cjs` maps the parser's `typescript` import to that alias. Keep these pieces together when upgrading the toolchain. All project scripts (`dev`, `build`, `preview`, `test`, `test:watch`, `typecheck`, `typecheck:core`, `lint`, `check:boundaries`) live in `package.json` and are documented in `README.md`.
+
 ## Architecture invariants
 
-- `src/core/` is framework-agnostic and deterministic: no Phaser, DOM/browser APIs, `@content/*`, `@game/*`, `@ui/*`, `@platform/*`, `window`, `document`, `localStorage`, `indexedDB`, `navigator`, `crypto`, `Date`, or `Math.random`. Ports live in `src/core/ports/`.
+- `src/core/` is framework-agnostic and deterministic: no Phaser, DOM/browser APIs, `@content/*`, `@game/*`, `@ui/*`, `@platform/*`, `window`, `document`, `localStorage`, `indexedDB`, `navigator`, `crypto`, `Date`, or `Math.random`. Ports live in `src/core/ports/`. Dynamic `import()` and parent-relative `../` imports escaping core are restricted; relative `./` sibling imports remain valid. The boundary is enforced by `tsconfig.core.json` (`ES2023`, no DOM), ESLint rules, and `npm run check:boundaries` using fixtures in `tests/fixtures/boundary-violations/` plus a DOM-free negative typecheck probe.
+- Path aliases are `@core/*`, `@content/*`, `@game/*`, `@ui/*`, and `@platform/*` in `tsconfig.json`, `vite.config.ts`, and `vitest.config.ts`.
 - Currency is integer whole dollars; heat and reputation are integer `0..100`; game time is action-based (`clock.day` / `clock.minutes`).
 - `schemaVersion` exists only on `SaveEnvelope`, not `GameState`; `GameState` has no `eventLog`. Saves include `contentVersion`.
 - RNG is seeded (`mulberry32` + deterministic hash) and only valid gameplay probability rolls consume draws.
