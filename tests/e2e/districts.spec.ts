@@ -23,6 +23,9 @@ test.describe('City Map travel and second district', () => {
     const pauseUi = (await snapshot(page)).uiText;
     expect(pauseUi).toContain('Resume');
     expect(pauseUi).toContain('City Map');
+    expect(pauseUi).toContain('Skills');
+    expect(pauseUi).toContain('Channels');
+    expect(pauseUi).toContain('Bribe');
     expect(pauseUi).toContain('Save Game');
     expect(pauseUi).toContain('Load Game');
     expect(pauseUi).toContain('Sound: On');

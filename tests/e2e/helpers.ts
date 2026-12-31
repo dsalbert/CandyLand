@@ -14,7 +14,7 @@ export const SEED_BRIBE_SUCCESS = 'e2e-sale-success-bribe-success-5';
 export const SEED_BRIBE_FAIL = 'e2e-sale-success-bribe-fail-13';
 
 export const CONTENT_VERSION = APP_CONTENT_VERSION;
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
 
@@ -43,6 +43,7 @@ export interface GameStateSnapshot {
   npcs: Record<string, { relationship: number; interactions: number }>;
   channels: Record<string, { unlocked: boolean; salesCompleted: number }>;
   police: { encounterId?: string; nextEncounterSeq: number };
+  jail?: { releaseDay: number; bailAmount: number };
   flags: { firstSaleCompleted: boolean; metSupplier: boolean };
   stats: {
     salesCompleted: number;
@@ -434,11 +435,20 @@ const PAUSE_BUTTON_INDEX = {
   'city-map': 1,
   skills: 2,
   channels: 3,
-  save: 4,
-  load: 5,
-  mute: 6,
-  title: 7,
+  bribe: 4,
+  save: 5,
+  load: 6,
+  mute: 7,
+  title: 8,
 } as const;
+
+export function hasEnabledControl(snap: QaSnapshot, pattern: RegExp): boolean {
+  return snap.controls.some((control) => pattern.test(control.id) && control.enabled);
+}
+
+export function hasDisabledControl(snap: QaSnapshot, pattern: RegExp): boolean {
+  return snap.controls.some((control) => pattern.test(control.id) && !control.enabled);
+}
 
 export async function clickPauseButton(
   page: Page,

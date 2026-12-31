@@ -2,11 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   CONTENT_VERSION,
+  CURRENT_SCHEMA_VERSION,
   SEED_SUCCESS,
   clickPauseButton,
   clickSaveLoadButton,
   clickSaveSlotRow,
   clickTitleButton,
+  cloneState,
   expect,
   gotoGame,
   openPause,
@@ -43,7 +45,8 @@ test.describe('browser saves, export/import, and migration', () => {
     const stored = await waitForStoredSave(page, 'slot-1');
     await waitForUiText(page, 'Saved to Slot 1.');
     expect(stored.format).toBe('candyland-save');
-    expect(stored.schemaVersion).toBe(3);
+    expect(CURRENT_SCHEMA_VERSION).toBe(4);
+    expect(stored.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(stored.contentVersion).toBe(CONTENT_VERSION);
     expect(stored.slotId).toBe('slot-1');
     expect(stored.saveId.length).toBeGreaterThan(0);
@@ -105,7 +108,7 @@ test.describe('browser saves, export/import, and migration', () => {
       state: { money: number; seed: string };
     };
     expect(active.format).toBe('candyland-save');
-    expect(active.schemaVersion).toBe(3);
+    expect(active.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(active.contentVersion).toBe(CONTENT_VERSION);
     expect(active.slotId).toBe('slot-1');
     expect(active.state.money).toBe(37);
@@ -137,7 +140,7 @@ test.describe('browser saves, export/import, and migration', () => {
     await waitForUiText(page, 'Imported into Slot 2.');
     expect(importedSlot2.slotId).toBe('slot-2');
     expect(importedSlot2.saveId).toBe(storedSlot1.saveId);
-    expect(importedSlot2.schemaVersion).toBe(3);
+    expect(importedSlot2.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(importedSlot2.state).toEqual(storedSlot1.state);
     const importedSlot2Raw = JSON.stringify(importedSlot2);
 
@@ -189,7 +192,7 @@ test.describe('browser saves, export/import, and migration', () => {
     expect(await readStoredSave(page, 'slot-2')).not.toBeNull();
   });
 
-  test('imports and loads a legacy schema v1 save with v2 migration', async ({ page }) => {
+  test('imports and loads a legacy schema v1 save through v2/v3 to v4', async ({ page }) => {
     await gotoGame(page, { seed: SEED_SUCCESS });
     await clickTitleButton(page, 'load-game');
     await waitForUiText(page, 'Save / Load');
@@ -204,7 +207,7 @@ test.describe('browser saves, export/import, and migration', () => {
     const migrated = await waitForStoredSave(page, 'slot-3');
     await waitForUiText(page, 'Imported into Slot 3.');
     expect(migrated.format).toBe('candyland-save');
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(migrated.contentVersion).toBe('1.0.0');
     expect(migrated.slotId).toBe('slot-3');
     expect(migrated.saveId).toBe('save-legacy-v1');
@@ -213,6 +216,8 @@ test.describe('browser saves, export/import, and migration', () => {
     expect(migrated.state.money).toBe(42);
     expect(migrated.state.heat).toBe(7);
     expect(migrated.state.reputation).toBe(3);
+    expect(migrated.state.status).toBe('playing');
+    expect(migrated.state.jail).toBeUndefined();
     expect(migrated.state.clock).toEqual({ day: 2, minutes: 600 });
     expect(migrated.state.player).toMatchObject({
       districtId: 'downtown',
@@ -228,6 +233,12 @@ test.describe('browser saves, export/import, and migration', () => {
     expect(migrated.state.npcs).toEqual({
       mara: { relationship: 4, interactions: 9 },
       jules: { relationship: 0, interactions: 0 },
+    });
+    expect(migrated.state.channels).toEqual({
+      street: { unlocked: true, salesCompleted: 3 },
+      internet: { unlocked: false, salesCompleted: 0 },
+      home: { unlocked: false, salesCompleted: 0 },
+      car: { unlocked: false, salesCompleted: 0 },
     });
     const archivedSource = JSON.parse(legacySource) as { schemaVersion: number };
     expect(archivedSource.schemaVersion).toBe(1);
@@ -249,6 +260,8 @@ test.describe('browser saves, export/import, and migration', () => {
     );
     expect(loaded.heat).toBe(7);
     expect(loaded.reputation).toBe(3);
+    expect(loaded.status).toBe('playing');
+    expect(loaded.jail).toBeUndefined();
     expect(loaded.clock).toEqual({ day: 2, minutes: 600 });
     expect(loaded.player).toMatchObject({
       districtId: 'downtown',
@@ -259,9 +272,67 @@ test.describe('browser saves, export/import, and migration', () => {
     expect(loaded.inventory).toEqual({ 'sour-strawberry': 4 });
     expect(loaded.districts.uptown?.visited).toBe(false);
     expect(loaded.npcs.jules).toEqual({ relationship: 0, interactions: 0 });
+    expect(loaded.channels.internet).toEqual({ unlocked: false, salesCompleted: 0 });
     expect((await snapshot(page)).events.map((event) => event.type)).toContain(
       'GameLoaded',
     );
+  });
+
+  test('migrates a legacy schema v3 arrested save to jailed schema v4 with terms and confiscation', async ({
+    page,
+  }) => {
+    await startNewGame(page, SEED_SUCCESS);
+    const legacy = cloneState(await readState(page));
+    legacy.status = 'arrested';
+    legacy.clock = { day: 1, minutes: 480 };
+    legacy.money = 100;
+    legacy.heat = 100;
+    legacy.inventory = { 'sour-strawberry': 10 };
+    delete legacy.jail;
+    delete legacy.police.encounterId;
+    await writeSave(page, legacy, {
+      slotId: 'slot-1',
+      schemaVersion: 3,
+      contentVersion: '1.3.0',
+      saveId: 'save-legacy-v3-arrested',
+      savedAt: '2026-12-31T12:00:00.000Z',
+    });
+    await page.reload();
+    await waitForTitle(page);
+    await waitForUiText(page, 'Continue: Slot 1 - Day 1, $100');
+    const beforeLoad = await readStoredSave(page, 'slot-1');
+    expect(beforeLoad?.schemaVersion).toBe(3);
+    expect(beforeLoad?.contentVersion).toBe('1.3.0');
+
+    await clickTitleButton(page, 'continue');
+    await waitForWorld(page);
+    await waitForUiText(page, 'Pay Bail');
+    const loaded = await waitForState(
+      page,
+      (state) => state.status === 'jailed',
+      'legacy arrested save should migrate to jailed state',
+    );
+    expect(loaded.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(loaded.money).toBe(75);
+    expect(loaded.inventory).toEqual({ 'sour-strawberry': 5 });
+    expect(loaded.heat).toBe(25);
+    expect(loaded.clock).toEqual({ day: 1, minutes: 480 });
+    expect(loaded.rng).toEqual(legacy.rng);
+    const jailUi = (await snapshot(page)).uiText;
+    expect(jailUi).toContain('Pay Bail');
+    expect(jailUi).toContain('Serve Time');
+    expect(jailUi).toContain('Load Game');
+    expect(jailUi).toContain('New Game');
+    expect(jailUi).toContain('$100');
+    expect((await snapshot(page)).events.map((event) => event.type)).toContain(
+      'GameLoaded',
+    );
+
+    // Stored raw data remains schema 3/content 1.3.0 until a new save is written.
+    const afterLoad = await readStoredSave(page, 'slot-1');
+    expect(afterLoad?.schemaVersion).toBe(3);
+    expect(afterLoad?.contentVersion).toBe('1.3.0');
+    expect(afterLoad?.state.status).toBe('arrested');
   });
 
   test('isolates corrupt slots and still loads valid slots', async ({ page }) => {

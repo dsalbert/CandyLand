@@ -1,8 +1,8 @@
 # CandyLand Web Architecture Specification
 
-- **Status:** Implemented vertical slice plus the `add-city-districts`, `add-progression-and-skills`, and `add-passive-sales-channels` expansions (OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`, `add-city-districts`, `add-progression-and-skills`, and `add-passive-sales-channels` archived); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
+- **Status:** Implemented vertical slice plus the `add-city-districts`, `add-browser-qa-automation`, `add-progression-and-skills`, and `add-passive-sales-channels` expansions (archived changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`, `add-city-districts`, `add-browser-qa-automation`, `add-progression-and-skills`, `add-passive-sales-channels`) and the active `add-heat-justice-mechanics` change (implemented on this branch pending review/archive; not yet archived). Automated checks pass for the archived work and the heat/justice test suite/E2E listing is updated; host/manual browser QA remains pending per `docs/qa/vertical-slice-checklist.md`.
 - **Date:** 2026-12-31
-- **Content/save versions:** contentVersion `1.3.0` (two districts, two skills, four channels), save schema version `3` (schema 1 saves migrate through v1→v2→v3 and schema 2 saves migrate through v2→v3 on load/import)
+- **Content/save versions:** contentVersion `1.4.0` (two districts, two skills, four channels, heat-decay/proactive-bribe/jail balance defaults), save schema version `4` (schema 1 saves migrate through v1→v2→v3→v4, schema 2 saves through v2→v3→v4, and schema 3 saves through v3→v4 on load/import, with legacy `arrested` states converted to booked `jailed` states)
 - **Product:** CandyLand — a single-player, SNES-style 2D city RPG / sales-and-risk simulation
 - **Primary platform:** Modern desktop browsers
 - **Spec-time tool baseline:** Node `>=22.20.0`, npm, TypeScript `7.1.x`, Vite `8.4`, Vitest `5.1`, Phaser `4.3` (WebGL), `typescript-eslint >= 8.78.0`
@@ -25,7 +25,7 @@ CandyLand needs a browser-playable foundation for a game that combines:
 
 The first implementation is a **small vertical slice**, not the complete game. It must prove that the chosen architecture supports the tile-based world, canvas menus, simulation rules, browser saves, and future content growth.
 
-The intended outcome is a runnable browser game in which the player can explore two districts (starting with Downtown and traveling via the City Map to Uptown), talk to NPCs through choice-driven dialogue, sell candy in person or through unlockable passive channels (Internet, Home, Car) from the pause-menu Channels screen, buy replacement stock from suppliers, earn money, increase heat, encounter the police, reduce heat through a bribe or charity, earn XP and level up, learn skills from the pause-menu Skills screen, and save/load progress with schema migrations.
+The intended outcome is a runnable browser game in which the player can explore two districts (starting with Downtown and traveling via the City Map to Uptown), talk to NPCs through choice-driven dialogue, sell candy in person or through unlockable passive channels (Internet, Home, Car) from the pause-menu Channels screen, buy replacement stock from suppliers, earn money, increase heat, encounter the police, reduce heat through passive action-time decay, proactive bribery, an encounter bribe, or charity, book non-terminal jail with confiscation and resolve it through bail or serving time, earn XP and level up, learn skills from the pause-menu Skills screen, and save/load progress with schema v4 migrations.
 
 ---
 
@@ -48,11 +48,12 @@ The intended outcome is a runnable browser game in which the player can explore 
 13. **Resolution:** Logical canvas `640×360` with a `2×` world camera (equivalent to a `320×180` pixel-art world view), integer-friendly at `1280×720` (`2×`) and `1920×1080` (`3×`).
 14. **Typography:** Bitmap font (`.fnt` + `.png`) loaded before UI text creation; no web-font loading race.
 15. **Save slots:** Three manual slots (`slot-1`, `slot-2`, `slot-3`) plus one dedicated `autosave` slot.
-16. **Encounter saving:** Manual saves are blocked in both `policeEncounter` and `arrested`; autosave runs only after any valid domain command increments `clock.day` while `playing`.
-17. **Failed bribe cost:** A failed bribe does not deduct money; the player enters `arrested`.
+16. **Encounter saving:** Manual saves are blocked in `policeEncounter` and `jailed`; autosave runs after any valid domain command increments `clock.day` and ends in `playing` (including a jail release that advances the day).
+17. **Failed bribe cost:** A failed bribe does not deduct the bribe fee; the player is booked into non-terminal `jailed` (confiscation/heat reset still apply).
 18. **Restock loop:** The vertical slice includes a supplier interaction point and `BUY_CANDY_STOCK`.
-19. **Arrest in the vertical slice:** Arrest is terminal for the current run; a future version may replace it with jail/bail/confiscation.
+19. **Jail instead of terminal arrest:** A failed encounter bribe or `ACCEPT_ARREST` books `jailed` with deterministic bail/sentence terms, money/candy confiscation, and heat reset; `PAY_BAIL` and `SERVE_JAIL_TIME` recover to `playing`, and Load Game/New Game remain available from the non-dismissible Jail screen.
 20. **Audio:** Minimal audio is in scope: gesture-gated Web Audio unlock, synthesized feedback tones, and a mute toggle.
+21. **Passive heat decay and proactive bribery:** Heat decays deterministically on action-based clock time while playing (`heatDecayMinutesPerPoint` default `60`, no RNG, no extra time), and proactive `BRIBE_POLICE` is available from the pause-menu Bribe screen outside encounters (`$30`, `0.6` success, `-25` heat, `+20` on failure, 5 minutes); no real-time ticker or new global hotkey is added.
 
 ### Working assumptions
 
@@ -65,7 +66,7 @@ The intended outcome is a runnable browser game in which the player can explore 
 - Global heat is used first. District-specific heat can be added after the core model is proven.
 - Save data is JSON-serializable and versioned from the first save format.
 - `localStorage` is sufficient for the first browser save adapter because MVP save data is small. An IndexedDB adapter can be added behind the same storage port later.
-- Passive heat decay, proactive bribery outside an encounter, and jail/bail setbacks are explicitly deferred.
+- Passive heat decay, proactive bribery outside an encounter, and jail/bail/confiscation are implemented in `add-heat-justice-mechanics`; real-time heat ticks, court/trial mini-games, prison-cell interactions, lawyer skills, dynamic bail negotiation, and reputation-based bail formulas remain future work.
 
 ---
 
@@ -83,17 +84,18 @@ The intended outcome is a runnable browser game in which the player can explore 
 - Pause-menu City Map screen and deterministic `TRAVEL_TO_DISTRICT` travel with configured time cost
 - Sale XP/level-ups, skill points, shipped skill definitions, deterministic `LEARN_SKILL`, and the pause-menu Skills screen
 - Passive internet/home/car channels, deterministic `UNLOCK_CHANNEL`/`RUN_PASSIVE_SALE`, daily upkeep, capacity bonuses, and the pause-menu Channels screen
-- Content-aware save schema migrations (v1 → v2 → v3) for expanded districts/NPCs/channels
+- Deterministic passive heat decay (`HeatDecayed`) on action-based clock time, proactive `BRIBE_POLICE` (`ProactiveBribeAccepted`/`ProactiveBribeRejected`) from the pause-menu Bribe screen, and non-terminal jail booking/confiscation (`JailBooked`), `PAY_BAIL` (`BailPaid`), and `SERVE_JAIL_TIME` (`JailTimeServed`) with the non-dismissible Jail screen
+- Content-aware save schema migrations (v1 → v2 → v3 → v4) for expanded districts/NPCs/channels/heat-justice defaults, including legacy `arrested` → `jailed` conversion
 - Dialogue panel with choice nodes and action hooks; a `Sell candy` choice transitions directly to the sale screen
 - HUD with money, heat value + text label, day/time, district name, and interaction prompt
 - Inventory panel
 - Street-sale flow with quantity selection, integer price/success/risk preview, and all-or-nothing outcomes
 - Supplier restock flow (`BUY_CANDY_STOCK`) with money/stock validation
-- Heat changes from sales and all other risk sources
+- Heat changes from sales and all other risk sources, plus deterministic passive decay
 - Police encounter when heat reaches the threshold
-- Bribe action (`OFFER_BRIBE`) and explicit surrender action (`ACCEPT_ARREST`)
+- Encounter bribe action (`OFFER_BRIBE`), explicit surrender action (`ACCEPT_ARREST`) booking jail, proactive bribe (`BRIBE_POLICE`), jail bail (`PAY_BAIL`), and serve time (`SERVE_JAIL_TIME`)
 - Charity donation with an amount-scaled, integer-safe formula and bounded reputation
-- Pause menu with save, load, mute, and return-to-title
+- Nine-button pause menu with save, load, mute, return-to-title, and City Map/Skills/Channels/Bribe submenus
 - Three manual save slots plus one autosave slot through a storage port
 - JSON save export/import with explicit target slot handling
 - Deterministic QA seed mechanism (`?seed=<value>` and a dev-only control)
@@ -109,8 +111,7 @@ The intended outcome is a runnable browser game in which the player can explore 
 - Full branching skill tree/prerequisites and non-sale skill effects beyond the shipped sale-success bonus (basic level/XP/skill points and learning are implemented; the pause-menu City Map screen is implemented as a menu list rather than an overworld city map)
 - NPC schedules, pathfinding, and large crowds
 - Police patrol simulation and investigations
-- Passive heat decay and proactive bribery outside encounters
-- Jail, bail, or confiscation consequences after arrest
+- Real-time heat ticking, court/trial mini-games, prison-cell interactions, lawyer skills, dynamic bail negotiation, and reputation-based bail formulas (deterministic passive decay, proactive bribery, and jail/bail/confiscation are implemented in `add-heat-justice-mechanics`)
 - Quests, branching story content beyond the sale dialogue, and endings
 - Mobile touch controls and responsive phone layout
 - React/Svelte/DOM menus (apart from minimal DOM fallbacks for WebGL/content errors and the hidden file input required for import)
@@ -255,6 +256,7 @@ candyland/
         restock-system.ts
         risk-system.ts
         police-system.ts
+        justice-system.ts
         charity-system.ts
         reputation-system.ts
         progression-system.ts
@@ -274,7 +276,7 @@ candyland/
         SaveManager.ts
         SaveSlotMetadata.ts
         migrations/
-          migration-registry.ts          # includes content-aware 1 -> 2 migration
+          migration-registry.ts          # includes content-aware 1 -> 2, 2 -> 3, 3 -> 4 migrations
         serialization.ts
     content/
       content-version.ts
@@ -338,11 +340,13 @@ candyland/
         SkillsScreen.ts
         SaveLoadScreen.ts
         PoliceEncounterScreen.ts
+        BribeScreen.ts
+        JailScreen.ts
         CharityScreen.ts
-        ArrestScreen.ts
       selectors/
         city-map-selectors.ts
         skill-selectors.ts
+        justice-selectors.ts
         inventory-selectors.ts
         risk-selectors.ts
         dialogue-selectors.ts
@@ -385,7 +389,7 @@ Path aliases should make boundaries explicit:
 - `@ui/*`
 - `@platform/*`
 
-**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `PreloadScene` queues every configured district map via `queueDistrictMaps`/`getDistrictMapUrl` (relative `assets/maps/<tilemapKey>.tmj`), and `WorldScene` rebuilds the active district map/collision/entities/targets/camera when the player district changes after new game, load, or travel. `src/ui/screens/CityMapScreen.ts` is opened from `PauseMenuScreen` and uses the pause-modal stack; `src/ui/screens/SkillsScreen.ts` uses pure `src/ui/selectors/skill-selectors.ts` selection/message helpers and the shared pause button layout helper, and `PauseMenuScreen` uses `getPauseMenuButtonRect` from `src/ui/theme/layout.ts`; `src/core/save/migrations/migration-registry.ts` exports `MigrationContext`, `migrateV1ToV2`, and the default registry with the `1 -> 2` content-aware backfill migration. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
+**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `PreloadScene` queues every configured district map via `queueDistrictMaps`/`getDistrictMapUrl` (relative `assets/maps/<tilemapKey>.tmj`), and `WorldScene` rebuilds the active district map/collision/entities/targets/camera when the player district changes after new game, load, or travel. `src/ui/screens/CityMapScreen.ts` is opened from `PauseMenuScreen` and uses the pause-modal stack; `src/ui/screens/SkillsScreen.ts` uses pure `src/ui/selectors/skill-selectors.ts` selection/message helpers and the shared pause button layout helper; `src/ui/screens/BribeScreen.ts` uses `src/ui/selectors/justice-selectors.ts` (`selectProactiveBribeView`) and dispatches `BRIBE_POLICE` as a `bribe` modal over Pause; `src/ui/screens/JailScreen.ts` replaces `ArrestScreen.ts`, uses `selectJailView`, is the non-dismissible `jail` modal, and dispatches `PAY_BAIL`/`SERVE_JAIL_TIME` or opens Load Game/New Game. `PauseMenuScreen` uses `getPauseMenuButtonRect` from `src/ui/theme/layout.ts` for nine buttons (`PAUSE_MENU_BUTTON_COUNT = 9`); `src/core/systems/justice-system.ts` holds passive-decay/proactive-bribe/jail rules; `src/core/save/migrations/migration-registry.ts` exports `MigrationContext`, `migrateV1ToV2`, `migrateV2ToV3`, `migrateV3ToV4`, and the default registry with content-aware `1 -> 2`, `2 -> 3`, and `3 -> 4` migrations. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors including `justice-selectors`, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced for `add-heat-justice-mechanics` (or the prior expansions), so `Dockerfile` and `docker-compose.yml` remain unchanged.
 
 ---
 
@@ -410,16 +414,16 @@ interface SaveEnvelope {
 }
 ```
 
-- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). The current shipped content version is `1.3.0` (two districts, two skills, four channels); the current save schema version is `3`. Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state. Schema version `1` saves migrate through `1 -> 2` then `2 -> 3`, and schema version `2` saves migrate through `2 -> 3`, using the active content registry (`MigrationContext`) to backfill missing district/NPC/channel runtime entries while preserving existing state/RNG/progress/contentVersion. Progression fields (`player.level`, `xp`, `skillPoints`, `skills`) persist without extra schema changes; validation rejects unknown skill IDs, ranks outside `0..maxRank`, and inventory quantities above total possible channel capacity.
+- `contentVersion` identifies the static content dataset (for detecting renamed/deleted content IDs). The current shipped content version is `1.4.0` (two districts, two skills, four channels, heat-decay/proactive-bribe/jail balance defaults); the current save schema version is `4`. Loading validates every referenced content ID against the active `ContentRegistry`; incompatible content is rejected with a readable error instead of silently corrupting state. Schema version `4` requires `status` in `playing`/`policeEncounter`/`jailed` with `jail` present iff `jailed` and integer-safe `releaseDay >= clock.day`/nonnegative integer `bailAmount`. Schema version `1`/`2`/`3` saves migrate through `1 -> 2 -> 3 -> 4` (v2 through `2 -> 3 -> 4`, v3 through `3 -> 4`) using the active content registry (`MigrationContext`) to backfill missing district/NPC/channel runtime entries and convert legacy v3 `arrested` states into booked `jailed` states with deterministic terms/confiscation/heat reset while preserving existing state/RNG/progress/contentVersion/envelope metadata. Progression fields (`player.level`, `xp`, `skillPoints`, `skills`) and `jail` persist; validation rejects unknown skill IDs, ranks outside `0..maxRank`, inventory quantities above total possible channel capacity, and malformed jail states or unknown statuses.
 - `saveId` identifies the save content. It is preserved when importing into another slot.
 - On import, the **target slot always wins**: `envelope.slotId` is rewritten to the selected target manual slot before the envelope is written. The exported file's original `slotId` is informational.
-- `playtimeMs` is accumulated by `GameSession` while a session is active and the tab is visible (not while paused on the title, arrested, or hidden). It is carried across loads through the envelope and is not part of `GameState`.
+- `playtimeMs` is accumulated by `GameSession` while a session is active and the tab is visible (not while paused on the title, jailed, or hidden). It is carried across loads through the envelope and is not part of `GameState`.
 - `savedAt` comes from `Clock.nowIso()` and is metadata; it is not used in deterministic simulation.
 
 ### 6.2 Core game state
 
 ```ts
-type GameStatus = 'playing' | 'policeEncounter' | 'arrested';
+type GameStatus = 'playing' | 'policeEncounter' | 'jailed';
 type Facing = 'up' | 'down' | 'left' | 'right';
 
 /** Serializable PRNG state for mulberry32 (unsigned 32-bit integer). */
@@ -470,6 +474,11 @@ interface PoliceState {
   nextEncounterSeq: number;
 }
 
+interface JailRuntimeState {
+  releaseDay: number; // integer >= clock.day at booking; release at this day
+  bailAmount: number; // nonnegative integer stored at booking (defaults to jail.bailCost)
+}
+
 interface GameFlags {
   firstSaleCompleted: boolean;
   metSupplier: boolean;
@@ -503,6 +512,7 @@ interface GameState {
   channels: Record<ChannelId, ChannelRuntimeState>;
 
   police: PoliceState;
+  jail?: JailRuntimeState; // present iff status === 'jailed'
   flags: GameFlags;
   stats: GameStats;
 }
@@ -519,7 +529,8 @@ Important modeling rules:
 - **Initial progression:** new games start at `player.level = 1`, `player.xp = 0`, `player.skillPoints = 0`, and `player.skills = {}`. At level `L`, advancing to `L + 1` requires `xpPerLevel * L` XP; `player.xp` stores current-level progress and carries remainder across level-ups. Each level grants one skill point.
 - **Runtime maps:** `districts`, `npcs`, and `channels` contain entries for every definition in the active content registry, initialized at new game. The starting district (`downtown`, first content district) has `visited: true`; the other district (`uptown`) starts `visited: false`. Each `npcs` entry (Mara and Jules) starts at `relationship: 0`, `interactions: 0`; each `channels` entry starts at `unlocked = definition.unlockedByDefault`, `salesCompleted: 0`. `flags.firstSaleCompleted` and `flags.metSupplier` start `false`; all `stats` counters start at `0`.
 - **PRNG implementation:** FNV-1a seed hashing and `mulberry32` MUST use `Math.imul(...)` and `>>> 0` for 32-bit multiplication and wrap-around. Plain JavaScript multiplication overflows 32-bit products above 53 bits and would not match the verified QA seed rolls (`candyland` → `0.155682`, `lucky` → `0.966211`).
-- **Invariants:** `status === 'policeEncounter'` iff `police.encounterId` is defined; `inventory` has no zero/negative entries and holds only `'candy'` and `'consumable'` item stacks; all numeric bounded fields are clamped and integer where specified.
+- **Jail state:** `GameState.jail` is optional, cloned by `cloneGameState`, absent in new games and non-jailed states, and present iff `status === 'jailed'`. When present, `releaseDay` is an integer `>= clock.day` and `>= 1`, and `bailAmount` is a nonnegative integer. Booking clears `police.encounterId` and sets `status = 'jailed'`. Legacy `arrested` is not a valid runtime status; it is accepted only as schema v3 migration input.
+- **Invariants:** `status === 'policeEncounter'` iff `police.encounterId` is defined; `status === 'jailed'` iff `jail` is defined; `inventory` has no zero/negative entries and holds only `'candy'` and `'consumable'` item stacks; all numeric bounded fields are clamped and integer where specified.
 
 ### 6.3 Static content definitions
 
@@ -661,6 +672,7 @@ interface BalanceConfig {
   xpPerSuccessfulSale: number;        // nonnegative integer, default 20
   xpPerLevel: number;                 // positive integer, default 100
   learnSkillTimeCostMinutes: number;  // nonnegative integer, default 15
+  heatDecayMinutesPerPoint: number;   // integer >= 1, default 60
   heatThreshold: number;              // 100 in the slice
   maxReputation: number;              // 100 in the slice
   maxInventoryPerItem: number;        // positive integer, default 30
@@ -668,6 +680,21 @@ interface BalanceConfig {
     cost: number;           // positive integer whole dollars
     successChance: number;  // 0..1
     heatReduction: number;  // integer >= 1
+  };
+  proactiveBribe: {
+    cost: number;                // integer >= 1, default 30
+    successChance: number;       // finite 0..1, default 0.6
+    heatReduction: number;       // integer >= 1, default 25
+    failureHeatIncrease: number; // integer >= 1, default 20
+    minHeat: number;             // integer 1..99 (<= heatThreshold - 1), default 1
+  };
+  jail: {
+    sentenceDays: number;            // integer >= 1, default 1
+    bailCost: number;                // integer >= 1, default 100
+    bailTimeCostMinutes: number;     // integer >= 0, default 10
+    confiscateMoneyPercent: number;  // integer 0..100, default 25
+    confiscateCandyPercent: number;  // integer 0..100, default 50
+    heatAfterBooking: number;        // integer 0..99 (<= heatThreshold - 1), default 25
   };
   charity: {
     moneyPerHeatPoint: number;       // positive integer
@@ -732,10 +759,11 @@ At startup and in tests, validate that:
 
 - IDs are unique within their content type. `InteractionId` is a shared namespace: charity and supplier IDs MUST be unique across both collections combined, and `district.interactionIds` and Tiled markers MUST resolve via that unambiguous combined lookup.
 - Every referenced item, NPC, district, channel, charity, supplier, dialogue node, skill, and interaction exists.
-- Numeric values are within allowed ranges, including integer currency/risk values, progression settings (`xpPerSuccessfulSale >= 0`, `xpPerLevel >= 1`, `learnSkillTimeCostMinutes >= 0`), and `passiveSaleTimeCostMinutes >= 0`.
+- Numeric values are within allowed ranges, including integer currency/risk values, progression settings (`xpPerSuccessfulSale >= 0`, `xpPerLevel >= 1`, `learnSkillTimeCostMinutes >= 0`), `passiveSaleTimeCostMinutes >= 0`, and `travelTimeCostMinutes >= 0`.
 - Skill definitions have unique nonempty IDs, nonempty names, integer `maxRank >= 1`, and `saleSuccessBonusPerRank` in `(0, 1]`; channel skill unlock requirements reference known skills with integer rank `1..maxRank`.
 - Locked channels have at least one unlock requirement; active channels declare no `upkeepCostPerDay`/`capacityBonus`; passive channel upkeep/capacity fields are nonnegative integers when present.
 - `bribe.heatReduction >= 1` so a successful bribe always leaves heat strictly below the threshold (post-bribe heat `<= heatThreshold - 1`).
+- Heat/justice balance validation reports readable issues naming the offending field: `heatDecayMinutesPerPoint` integer `>= 1`; `proactiveBribe.cost`/`heatReduction`/`failureHeatIncrease` integers `>= 1`, `proactiveBribe.successChance` finite `0..1`, `proactiveBribe.minHeat` integer `1..99` and `<= heatThreshold - 1`; `jail.sentenceDays`/`bailCost` integers `>= 1`, `jail.bailTimeCostMinutes` integer `>= 0`, `jail.confiscateMoneyPercent`/`confiscateCandyPercent` integers `0..100`, and `jail.heatAfterBooking` integer `0..99` and `<= heatThreshold - 1`.
 - `charity.moneyPerHeatPoint >= 1`, `charity.moneyPerReputationPoint >= 1`, and `charity.minDonation >= max(moneyPerHeatPoint, moneyPerReputationPoint)`.
 - Every Tiled spawn marker, NPC marker, charity marker, and supplier marker has a valid content ID; required layers exist; the embedded tileset matches the contract; external `.tsx` sources are rejected.
 - Dialogue trees have a valid start node, reachable nodes, no missing next-node/choice references, and every `DialogueAction` references existing content IDs.
@@ -774,15 +802,18 @@ There are two kinds of failure:
 - `LEARN_SKILL` — `{ skillId }` (playing-only, known skill below `maxRank`, at least one skill point; spends one point, raises rank, advances `learnSkillTimeCostMinutes`, emits `SkillLearned` then `ClockAdvanced`, consumes no RNG)
 - `BUY_CANDY_STOCK` — `{ supplierId, quantity }`
 - `DONATE_CHARITY` — `{ charityId, amount }`
-- `OFFER_BRIBE` — `{}` (only in `policeEncounter`, affordability checked)
-- `ACCEPT_ARREST` — `{}` (only in `policeEncounter`)
+- `OFFER_BRIBE` — `{}` (only in `policeEncounter`, affordability checked; success resolves encounter, failure books `jailed` without deducting the fee)
+- `ACCEPT_ARREST` — `{}` (only in `policeEncounter`; books `jailed` with terms/confiscation/heat reset, no RNG/time)
+- `BRIBE_POLICE` — `{}` (playing-only proactive bribery outside encounters; heat >= `proactiveBribe.minHeat` and money >= `proactiveBribe.cost`; one seeded RNG draw, advances `bribeTimeCostMinutes` `5`, increments `stats.bribesAttempted`, success/failure consequences and events in §7.5)
+- `PAY_BAIL` — `{}` (jailed-only with stored `jail` and `money >= jail.bailAmount`; deducts bail, clears jail, returns to `playing`, advances `jail.bailTimeCostMinutes` `10`, consumes no RNG)
+- `SERVE_JAIL_TIME` — `{}` (jailed-only with stored `jail`; advances `max(0, releaseDay - clock.day) * 1440` minutes, clears jail, returns to `playing`, consumes no RNG)
 - `REST_OR_ADVANCE_TIME` — `{}` (advances by configured cost; triggers day rollover)
 - `TRAVEL_TO_DISTRICT` — `{ districtId }` (playing-only, destination must exist and differ from the current district; moves to the destination spawn facing `down`, marks it visited, advances `travelTimeCostMinutes`, emits `DistrictTraveled` then `ClockAdvanced`, consumes no RNG)
 - `UNLOCK_CHANNEL` — `{ channelId }` (playing-only, known locked channel, all money/item/skill requirements met; deducts/consumes costs, sets unlocked, consumes no RNG/time, emits `ChannelUnlocked` plus cost events)
 - `RUN_PASSIVE_SALE` — `{ channelId, candyId, quantity }` (playing-only, unlocked passive channel, positive integer quantity within stock; one seeded RNG draw for the whole order using the no-NPC formula in §7.8, success/rejection outcomes, XP/levels/heat/time/events)
 - Reserved future commands: `USE_ITEM`
 
-`RESOLVE_POLICE_ENCOUNTER` is retired; its ambiguity is replaced by `OFFER_BRIBE` and `ACCEPT_ARREST`.
+`RESOLVE_POLICE_ENCOUNTER` is retired; its ambiguity is replaced by `OFFER_BRIBE` and `ACCEPT_ARREST`. Status gates: `playing` rejects encounter-only `OFFER_BRIBE`/`ACCEPT_ARREST` and jailed-only `PAY_BAIL`/`SERVE_JAIL_TIME`; `policeEncounter` accepts only `OFFER_BRIBE`/`ACCEPT_ARREST`; `jailed` accepts only `PAY_BAIL`/`SERVE_JAIL_TIME` (every other domain/frame-sync command rejects unchanged).
 
 **Frame synchronization commands** (high-frequency; no RNG, no clock advance, no events, no persistent log entries):
 
@@ -833,6 +864,12 @@ Core transitions return events; there is no persisted `eventLog`.
 - `BribeAccepted`
 - `BribeRejected`
 - `PlayerArrested`
+- `HeatDecayed` (`amount`, `heat`)
+- `ProactiveBribeAccepted` (`cost`, `heatReduction`, `heat`, `money`)
+- `ProactiveBribeRejected` (`message`, `heatIncrease`, `heat`)
+- `JailBooked` (`bailAmount`, `releaseDay`, `moneyConfiscated`, `candyConfiscated`, `heat`, `message`)
+- `BailPaid` (`amount`, `money`)
+- `JailTimeServed` (`daysServed`, `releaseDay`)
 - `CharityDonated`
 - `ChannelUnlocked` (`channelId`)
 - `PassiveSaleCompleted` (`channelId`, `candyId`, `quantity`, `unitPrice`, `totalProceeds`, `riskAdded`, `heat`)
@@ -845,7 +882,7 @@ Core transitions return events; there is no persisted `eventLog`.
 - `SkillLearned` (`skillId`, `rank`, `skillPoints`)
 - `NotificationRaised`
 
-Events are used by the UI, audio manager, tests, and future analytics. `GameSaved`/`GameLoaded` are emitted by session operations, not by the pure simulation transition. Dialogue UI events are UI-local.
+Events are used by the UI, audio manager, tests, and future analytics. `GameSaved`/`GameLoaded` are emitted by session operations, not by the pure simulation transition. Dialogue UI events are UI-local. Event ordering for heat/justice paths is specified in §7.5: `HeatDecayed` then `HeatChanged` append after existing handler/upkeep events; proactive bribe success emits `ProactiveBribeAccepted`, `MoneyChanged`, `HeatChanged`, `ClockAdvanced`; failure emits `ProactiveBribeRejected`, `HeatChanged`, `ClockAdvanced`, then `PoliceEncounterStarted` if threshold is reached; encounter bribe failure emits `BribeRejected`, `PlayerArrested`, `JailBooked`, booking cost/heat events, then `ClockAdvanced` last; booking from `ACCEPT_ARREST` emits `PlayerArrested`, `JailBooked`, then applicable booking cost/heat events with no clock advance; `PAY_BAIL` emits `BailPaid`, `MoneyChanged`, `ClockAdvanced`; `SERVE_JAIL_TIME` emits `JailTimeServed`, `ClockAdvanced`; both then append day-rollover upkeep events when eligible.
 
 ### 7.4 Sales, restock, and time rules
 
@@ -941,13 +978,17 @@ These concrete defaults live in `balance-config.ts`/content and are asserted by 
 | Supplier unit cost / max stock | `candy-wholesaler` (Sour Strawberry): `2` / `30`; `uptown-supplier` (Salted Caramel): `3` / `30` |
 | `maxInventoryPerItem` | `30` |
 | Charity `moneyPerHeatPoint` / `moneyPerReputationPoint` / `minDonation` | `1` / `5` / `5` |
-| Bribe cost / successChance / heatReduction | `25` / `0.5` / `60` |
-| Time costs: sale / passive order / restock / charity / bribe / rest / travel / learn skill | `10` / `20` / `5` / `5` / `5` / `60` / `30` / `15` min |
+| Encounter bribe cost / successChance / heatReduction | `25` / `0.5` / `60` |
+| Passive heat decay `heatDecayMinutesPerPoint` | `60` min/point (positive integer) |
+| Proactive bribe `cost` / `successChance` / `heatReduction` / `failureHeatIncrease` / `minHeat` | `30` / `0.6` / `25` / `20` / `1` |
+| Jail `sentenceDays` / `bailCost` / `bailTimeCostMinutes` | `1` day / `100` / `10` min |
+| Jail `confiscateMoneyPercent` / `confiscateCandyPercent` / `heatAfterBooking` | `25%` / `50%` / `25` heat |
+| Time costs: sale / passive order / restock / charity / encounter bribe / proactive bribe / pay bail / rest / travel / learn skill | `10` / `20` / `5` / `5` / `5` / `5` / `10` / `60` / `30` / `15` min (`SERVE_JAIL_TIME` = remaining days × `1440`) |
 | Progression: `xpPerSuccessfulSale` / `xpPerLevel` / `learnSkillTimeCostMinutes` | `20` / `100` / `15` |
 | Skills | `smooth-talker` (Smooth Talker): rank max `5`, `+0.03` sale success/rank; `cold-reader` (Cold Reader): rank max `3`, `+0.05` sale success/rank |
 | Heat threshold / max reputation | `100` / `100` |
 
-QA seeds under this configuration (first sale attempt, 70% success chance at heat 0): `candyland` → success (`0.1557 < 0.70`); `lucky` → rejection (`0.9662 >= 0.70`).
+QA seeds under this configuration (first sale attempt, 70% success chance at heat 0): `candyland` → success (`0.1557 < 0.70`); `lucky` → rejection (`0.9662 >= 0.70`). Default proactive bribe success chance is `0.60`: `candyland`'s first roll (`0.1557 < 0.60`) succeeds and `lucky`'s (`0.9662 >= 0.60`) fails.
 
 #### Action-based time
 
@@ -958,39 +999,74 @@ QA seeds under this configuration (first sale attempt, 70% success chance at hea
   - `BUY_CANDY_STOCK`: `restockTimeCostMinutes` (5)
   - `DONATE_CHARITY`: `charityTimeCostMinutes` (5)
   - `OFFER_BRIBE`: `bribeTimeCostMinutes` (5)
+  - `BRIBE_POLICE`: `bribeTimeCostMinutes` (5)
+  - `PAY_BAIL`: `balance.jail.bailTimeCostMinutes` (10)
+  - `SERVE_JAIL_TIME`: `max(0, jail.releaseDay - clock.day) * 1440` minutes (computed from state, not `getActionTimeCostMinutes`)
   - `REST_OR_ADVANCE_TIME`: `restTimeCostMinutes` (60)
   - `TRAVEL_TO_DISTRICT`: `travelTimeCostMinutes` (30)
   - `LEARN_SKILL`: `learnSkillTimeCostMinutes` (15)
 - Rollover: `total = clock.minutes + cost`; `clock.day += Math.floor(total / 1440)`; `clock.minutes = total % 1440`.
-- Frame sync commands never advance time.
+- Frame sync commands never advance time and are rejected while `jailed`.
+- Passive heat decay is derived from the absolute action clock after valid `playing` commands (see §7.5); it never adds time.
 - Same seed + same valid command sequence always yields identical `clock.day` and `clock.minutes`.
 - If real-time schedules are added later, time must enter the core through discrete fixed-step `ADVANCE_TIME` commands excluded from persisted logs; browser visibility pauses only rendering/audio/input timers today.
 
-### 7.5 Heat and police rule
+### 7.5 Heat, police, bribery, and justice rules
 
 Heat is always clamped to `0..100`.
 
-- **Any** valid command that increases heat to `>= 100` (successful sale, rejected sale, or any future risk-adding action) triggers the encounter: heat becomes `100`, `status` becomes `policeEncounter`, `police.encounterId = "encounter-" + nextEncounterSeq`, `nextEncounterSeq` increments, and `PoliceEncounterStarted` is emitted.
-- `heatThreshold` is `100`; config validation requires `threshold = 100` for the MVP UI and `bribe.heatReduction >= 1`.
+- **Any** valid command that increases heat to `>= 100` (successful sale, rejected sale, proactive-bribe failure, or any future risk-adding action) triggers the encounter: heat becomes `100`, `status` becomes `policeEncounter`, `police.encounterId = "encounter-" + nextEncounterSeq`, `nextEncounterSeq` increments, and `PoliceEncounterStarted` is emitted after the command's `ClockAdvanced` when time advanced.
+- `heatThreshold` is `100`; config validation requires `threshold = 100` for the MVP UI, `bribe.heatReduction >= 1`, `proactiveBribe.minHeat` in `1..99` and `<= heatThreshold - 1`, and `jail.heatAfterBooking` in `0..99` and `<= heatThreshold - 1`.
 - During `policeEncounter`, only `OFFER_BRIBE` and `ACCEPT_ARREST` are accepted; movement, sales, restock, charity, dialogue, and rest are blocked by modal input ownership and core status validation.
+- During `jailed`, only `PAY_BAIL` and `SERVE_JAIL_TIME` are valid; every other domain or frame-sync command rejects with state/clock/RNG/events unchanged. During `playing`, `OFFER_BRIBE`/`ACCEPT_ARREST` and `PAY_BAIL`/`SERVE_JAIL_TIME` reject as invalid status. Legacy/unknown statuses reject as unsupported after migration.
 
-**`OFFER_BRIBE`:**
-- Valid only when `status === 'policeEncounter'` and `money >= balance.bribe.cost`. If unaffordable, return a validation error with no state/RNG change; the UI keeps `ACCEPT_ARREST` enabled.
-- Consumes exactly one RNG draw against `balance.bribe.successChance`.
-- On every valid `OFFER_BRIBE` attempt (success or failure), increment `stats.bribesAttempted`; validation failures do not increment it.
+**Passive heat decay:**
+- Derived from the persisted absolute action clock: `absoluteMinutes(clock) = (clock.day - 1) * 1440 + clock.minutes`; `decayPoints = floor(absoluteMinutes(nextClock) / balance.heatDecayMinutesPerPoint) - floor(absoluteMinutes(prevClock) / balance.heatDecayMinutesPerPoint)`; `heatReduced = min(state.heat, max(0, decayPoints))`.
+- Runs in `transition` post-processing only when the command has no error, `previousState.status === 'playing'`, `result.state.status === 'playing'`, and the clock advanced. It applies after handler events and after any day-rollover upkeep events; it consumes no RNG and adds no time.
+- When `heatReduced > 0`, subtract it from heat and append `HeatDecayed { amount: heatReduced, heat }` then `HeatChanged { heat, delta: -heatReduced, label }` after existing events.
+- Invalid commands, frame-sync commands, commands ending in `policeEncounter` or `jailed`, and commands starting in `policeEncounter` or `jailed` (including encounter bribery and jail release `PAY_BAIL`/`SERVE_JAIL_TIME`) never apply passive decay.
+- Because decay is computed from the persisted clock, save/load at any minute preserves the exact schedule without an extra state field. With defaults (`60` minutes/point), a valid command advancing one hour while staying `playing` reduces heat by 1; a 60-minute rest at 08:00 reduces heat by 1.
+
+**Encounter bribe (`OFFER_BRIBE`):**
+- Valid only when `status === 'policeEncounter'` and `money >= balance.bribe.cost`. If unaffordable, return a validation error with no state/RNG/clock change; the UI keeps `ACCEPT_ARREST` enabled.
+- Consumes exactly one RNG draw against `balance.bribe.successChance`. On every valid `OFFER_BRIBE` attempt (success or failure), increment `stats.bribesAttempted`; validation failures do not increment it.
 - On success: subtract `bribe.cost` from money, reduce heat by `bribe.heatReduction` (clamped to `0..100`; guaranteed `<= 99` by config validation), advance clock, clear `police.encounterId`, set `status = 'playing'`, emit `BribeAccepted`, `MoneyChanged`, `HeatChanged`, `ClockAdvanced`.
-- On failure: **do not deduct money**, advance clock, clear encounter, set `status = 'arrested'`, emit `BribeRejected` and `PlayerArrested`. No further run actions are allowed.
+- On failure: **do not deduct the bribe fee**, advance clock by `bribeTimeCostMinutes` (`5`), clear `police.encounterId`, and book `jailed` via the shared booking helper using the post-advance clock day (so midnight rollover affects `releaseDay`). Emit `BribeRejected`, `PlayerArrested`, `JailBooked`, then `MoneyChanged` if money was confiscated, `InventoryChanged` per affected candy stack in content item order, `HeatChanged` if heat changed, and `ClockAdvanced` last. Booking confiscation still applies even though no fee was deducted. No passive decay runs because the command started in `policeEncounter` and ends in `jailed`.
+
+**Proactive bribe (`BRIBE_POLICE`):**
+- Valid only when `status === 'playing'` (`INVALID_STATUS`), `heat >= proactiveBribe.minHeat` (`HEAT_TOO_LOW`), and `money >= proactiveBribe.cost` (`INSUFFICIENT_FUNDS`). Validation failures leave state, clock, RNG, and events unchanged.
+- A valid attempt clones state, consumes exactly one seeded RNG draw against `proactiveBribe.successChance`, increments `stats.bribesAttempted`, and advances the clock by `bribeTimeCostMinutes` (`5`) via `getActionTimeCostMinutes('BRIBE_POLICE', balance)`.
+- On success: deduct `cost` from money, reduce heat by `heatReduction` clamped `0..100`, emit `ProactiveBribeAccepted { cost, heatReduction, heat, money }`, `MoneyChanged`, `HeatChanged`, `ClockAdvanced` in that order.
+- On failure: do not deduct money; apply `failureHeatIncrease` through the shared heat-gain path (clamped, potentially starting `policeEncounter` and emitting `PoliceEncounterStarted`); emit `ProactiveBribeRejected { message, heatIncrease, heat }`, `HeatChanged`, `ClockAdvanced`, then `PoliceEncounterStarted` if triggered. The failed attempt still counts in `stats.bribesAttempted`.
+- Post-processing passive decay and day-rollover upkeep run only when the command ends in `playing`; a failure that triggers an encounter does not decay. Invalid commands consume no RNG and leave state unchanged.
+
+**Jail booking and confiscation (shared helper):**
+- Booking clears `police.encounterId`, sets `status = 'jailed'`, and sets `jail = { releaseDay: clock.day + jail.sentenceDays, bailAmount: jail.bailCost }`.
+- Money confiscation uses integer floor: `moneyConfiscated = floor(money * jail.confiscateMoneyPercent / 100)`; subtract and clamp at 0.
+- Confiscate each candy stack in content item order: for each `item.kind === 'candy'` with owned `quantity > 0`, `candyConfiscatedForItem = floor(quantity * jail.confiscateCandyPercent / 100)`; remove that amount (removing zero stacks) and emit `InventoryChanged` for affected items in content item order.
+- Clamp heat: `heat = min(heat, jail.heatAfterBooking)` (booking normally starts at 100 and lands at 25).
+- Event order: `PlayerArrested { encounterId?, message }`, `JailBooked { bailAmount, releaseDay, moneyConfiscated, candyConfiscated, heat, message }`, then `MoneyChanged` if money was confiscated, then `InventoryChanged` per affected candy stack in content item order, then `HeatChanged` if heat changed.
+- Booking itself consumes no RNG and adds no time.
 
 **`ACCEPT_ARREST`:**
 - Always valid in `policeEncounter` (including when the bribe is unaffordable).
-- No RNG draw, no money change, and no clock advance; transitions directly to `status = 'arrested'`, clears `police.encounterId`, and emits `PlayerArrested`.
+- No RNG draw, no bribe fee, and no clock advance; clears `police.encounterId` and enters `jailed` through the booking helper with `encounterId`/message, emitting `PlayerArrested`, `JailBooked`, and applicable booking cost/heat events.
 
-**Arrest:**
-- Arrest is terminal for the current run in the vertical slice. While `arrested`, all domain commands except session operations are rejected; the arrest screen offers only Load Game and New Game.
+**`PAY_BAIL`:**
+- Valid only while `jailed` with a `jail` state and `money >= jail.bailAmount`; invalid status/state/funds return errors (`INVALID_STATUS`, `INVALID_STATE`, `INSUFFICIENT_FUNDS`) with state/clock/RNG/events unchanged.
+- Deduct `jail.bailAmount`, delete `jail`, set `status = 'playing'`, advance clock by `jail.bailTimeCostMinutes` (`10`), consume no RNG, and emit `BailPaid { amount, money }`, `MoneyChanged`, `ClockAdvanced` in order.
 
-**Saving during encounter/arrest:**
-- Manual saves are blocked in both `policeEncounter` and `arrested`; `canSave(state)` returns true only when `status === 'playing'`.
-- No save is taken inside an encounter, so deterministic bribe rolls cannot be reload-scummed. Autosave runs only after any valid domain command increments `clock.day` while `playing` (see §10.2).
+**`SERVE_JAIL_TIME`:**
+- Valid only while `jailed` with a `jail` state (`INVALID_STATUS`/`INVALID_STATE` for other statuses/missing jail).
+- `daysRemaining = max(0, jail.releaseDay - clock.day)`; delete `jail`, set `status = 'playing'`, advance clock by `daysRemaining * 1440` minutes, consume no RNG, and emit `JailTimeServed { daysServed: daysRemaining, releaseDay }`, `ClockAdvanced` in order. Serving from a release day already reached advances 0 minutes and still releases.
+- Because the final status is `playing`, existing post-command rules apply: if `clock.day` increased, daily upkeep is charged/locks channels in content order and day-rollover autosave triggers as for any valid playing command. Passive heat decay is skipped because the command started in `jailed`.
+
+**Jail UI and recovery:**
+- While `jailed`, the non-dismissible `jail` modal replaces the old arrest screen. It shows run summary, bail amount/release day, Pay Bail (disabled when unaffordable with a readable reason), Serve Time, Load Game (opens save/load with saving disabled), and New Game. World actions and manual saving are blocked; Escape/cancel does not dismiss it; successful `PAY_BAIL`/`SERVE_JAIL_TIME` closes it and returns world control. Load Game/New Game remain available as recovery.
+
+**Saving during encounter/jail and playtime:**
+- Manual saves are blocked in both `policeEncounter` and `jailed`; `canSave(state)` returns true only when `status === 'playing'`.
+- No save is taken inside an encounter or jail booking, so deterministic bribe rolls cannot be reload-scummed. Autosave runs only after any valid domain command increments `clock.day` and ends in `playing` (see §10.2), including `PAY_BAIL`/`SERVE_JAIL_TIME` releases that advance into a new day. Booking never autosaves. Playtime accumulation pauses while `jailed` and on the title or hidden tab.
 
 ### 7.6 Charity and reputation rule
 
@@ -1011,9 +1087,9 @@ reputationGained = min(
 
 ### 7.7 District travel rule
 
-- `TRAVEL_TO_DISTRICT` is valid only while `status === 'playing'`; police encounter/arrest gates block it like all other run actions. It also rejects unknown district IDs and the current district without changing state, clock, RNG, or visited flags.
+- `TRAVEL_TO_DISTRICT` is valid only while `status === 'playing'`; `policeEncounter`/`jailed` gates block it like all other run actions. It also rejects unknown district IDs and the current district without changing state, clock, RNG, or visited flags.
 - Valid travel clones state, sets `player.districtId` to the target, moves the player to the district's `spawnPoint`, sets facing `down`, sets `districts[target].visited = true`, and advances the clock by `balance.travelTimeCostMinutes` (default `30`, nonnegative integer, validated by content validation). It emits `DistrictTraveled` followed by `ClockAdvanced`, consumes no RNG draws, and changes no money, heat, reputation, inventory, or NPC/channel runtime values.
-- Travel crossing midnight rolls over days normally and therefore triggers the existing day-rollover autosave when playing. Travel is a domain command, so replay determinism and save/load restoration include it. Gameplay rules stay in core/UI; the world layer only renders the active district and forwards interaction IDs.
+- Travel crossing midnight rolls over days normally and therefore triggers the existing day-rollover autosave when playing; eligible hour-boundary passive heat decay also runs after handler/upkeep events when travel stays `playing`. Travel is a domain command, so replay determinism and save/load restoration include it. Gameplay rules stay in core/UI; the world layer only renders the active district and forwards interaction IDs.
 
 ### 7.8 Passive sales channels, upkeep, and capacity
 
@@ -1025,14 +1101,14 @@ reputationGained = min(
   - `successChance = clamp(baseSaleSuccess + district.demandBonus + channel.successBonus + skillBonus - heat * heatPenaltyPerHeatPoint - max(0, quantity - 1) * quantityPenaltyPerUnit, minSuccessChance, maxSuccessChance)`.
   - `perUnitRisk = candy.baseRisk * channel.riskMultiplier * district.riskMultiplier`; `successRiskAdded`/`rejectedRiskAdded` use the existing `calculateRiskAdded` and `rejectedSaleRiskMultiplier`.
 - A valid order consumes exactly one seeded RNG draw for the whole quantity. Success removes stock, adds proceeds, applies risk (potentially triggering a police encounter), increments `stats.salesCompleted`, `stats.totalEarned`, `channels[channelId].salesCompleted`, sets `flags.firstSaleCompleted`, awards flat `xpPerSuccessfulSale` with level-ups (no extra RNG), advances time by `passiveSaleTimeCostMinutes` (20), and emits `PassiveSaleCompleted`, `InventoryChanged`, `MoneyChanged`, `HeatChanged`, progression events, `ClockAdvanced`, then `PoliceEncounterStarted` if triggered. Rejection keeps stock/money/XP/level unchanged, increments `stats.salesRejected`, applies rejected risk, advances time, and emits `PassiveSaleRejected`, `NotificationRaised` (`code: 'PASSIVE_SALE_REJECTED'`), `HeatChanged`, `ClockAdvanced`, then encounter if triggered.
-- **Daily upkeep:** after any successful domain command whose result status remains `playing` and whose `clock.day` is greater than the pre-command day, `applyDailyUpkeep` runs in `transition` for each elapsed day. Iterating channels in content order, each unlocked channel with `upkeepCostPerDay > 0` pays from money when affordable (`UpkeepCharged { channelId, amount, money }`) or becomes locked when unaffordable (`ChannelLocked { channelId, reason: 'Unpaid upkeep.' }`). If any upkeep was paid across the elapsed days, one aggregate `MoneyChanged` with the net negative delta is appended after handler events (which end with `ClockAdvanced`). Upkeep consumes no RNG or extra time and is skipped for invalid commands, frame-sync commands, and commands ending in `policeEncounter` or `arrested` (matching autosave eligibility). An unaffordable channel can be unlocked again later by paying its unlock requirements.
+- **Daily upkeep:** after any successful domain command whose result status remains `playing` and whose `clock.day` is greater than the pre-command day, `applyDailyUpkeep` runs in `transition` for each elapsed day. Iterating channels in content order, each unlocked channel with `upkeepCostPerDay > 0` pays from money when affordable (`UpkeepCharged { channelId, amount, money }`) or becomes locked when unaffordable (`ChannelLocked { channelId, reason: 'Unpaid upkeep.' }`). If any upkeep was paid across the elapsed days, one aggregate `MoneyChanged` with the net negative delta is appended after handler events (which end with `ClockAdvanced`). Upkeep consumes no RNG or extra time and is skipped for invalid commands, frame-sync commands, and commands ending in `policeEncounter` or `jailed` (matching autosave eligibility). Jail booking (ending `jailed`) never charges upkeep, but `PAY_BAIL`/`SERVE_JAIL_TIME` releases that end in `playing` after a day rollover charge upkeep for elapsed days in content order and may autosave; passive heat decay runs after upkeep and is skipped for those releases because they started in `jailed`. An unaffordable channel can be unlocked again later by paying its unlock requirements.
 - **Capacity:** `getInventoryCapacity(state, content) = balance.maxInventoryPerItem + sum(capacityBonus ?? 0 for unlocked channels)`; `BUY_CANDY_STOCK` enforces this cap. Loaded-state validation accepts inventory quantities up to `getMaxPossibleInventoryCapacity(content) = balance.maxInventoryPerItem + sum(capacityBonus ?? 0 for all channels)` (60 with shipped content) so a repossessed channel never invalidates a save. New games start at base cap `30` because no passive channel is unlocked by default.
 
 ### 7.9 Progression and skill learning rules
 
 - New games start at level `1`, XP `0`, skill points `0`, empty skills. `player.xp` is current-level progress; at level `L`, the threshold to reach `L + 1` is `xpPerLevel * L` (default `100 * L`). `applyXpGain` adds the integer award and loops while `xp >= threshold`, subtracting the threshold, incrementing `level`, incrementing `skillPoints`, and counting the level-up; the remainder carries forward and one award can trigger multiple level-ups.
 - Successful `SELL_CANDY` awards flat `balance.xpPerSuccessfulSale` (default `20`) once per successful sale regardless of quantity, with no additional RNG draw. Rejected and invalid sales award no XP. Successful sale events append `XpGained { amount, xp, level }` (post-award values, emitted when `amount > 0`) then one `LevelUp { level, skillPoints }` per level gained in ascending order, before `ClockAdvanced`.
-- `LEARN_SKILL` (`{ skillId }`) validates in order: `status === 'playing'`, known skill string, current rank (`player.skills[skillId] ?? 0`) `< maxRank`, and `skillPoints >= 1`. Invalid commands return an error with unchanged state/clock/RNG/events. Valid learning clones state, spends one skill point, sets rank to `currentRank + 1`, advances the clock by `learnSkillTimeCostMinutes` (default `15`, with day rollover and existing day-rollover autosave), consumes no RNG, and emits `SkillLearned { skillId, rank, skillPoints }` then `ClockAdvanced`.
+- `LEARN_SKILL` (`{ skillId }`) validates in order: `status === 'playing'`, known skill string, current rank (`player.skills[skillId] ?? 0`) `< maxRank`, and `skillPoints >= 1`. Invalid commands return an error with unchanged state/clock/RNG/events. Valid learning clones state, spends one skill point, sets rank to `currentRank + 1`, advances the clock by `learnSkillTimeCostMinutes` (default `15`, with day rollover and existing day-rollover autosave), consumes no RNG, and emits `SkillLearned { skillId, rank, skillPoints }` then `ClockAdvanced`; because it starts and ends in `playing`, an hour-boundary passive heat decay can follow after `ClockAdvanced`/upkeep (no RNG).
 - Existing `calculateSkillSuccessBonus` sums `rank * saleSuccessBonusPerRank` for learned skills and feeds the sale preview `skillBonus` and `successChance` (clamped to `minSuccessChance..maxSuccessChance`), so learning a skill immediately updates sale previews. Loaded-state validation rejects unknown skill IDs, ranks outside `0..maxRank`, and `player.xp >= xpPerLevel * level` (when level/xp/balance are otherwise valid); no save schema bump is required.
 
 ---
@@ -1045,8 +1121,9 @@ reputationGained = min(
 | Economy | Prices, district/channel/NPC modifiers, demand, integer currency |
 | Sales | Sale offers, all-or-nothing seeded outcome, quantity validation, outcomes, sales stats |
 | Restock | Supplier stock purchases, cost/stock-cap validation, time cost |
-| Risk | Heat changes, clamping, risk sources, action-based decay hooks (future) |
-| Police | Threshold detection from any risk source, encounter state, bribe/surrender resolution, arrest state |
+| Risk | Heat changes, clamping, risk sources, deterministic action-time passive decay (`HeatDecayed`/`HeatChanged`) |
+| Police | Threshold detection from any risk source, encounter state, encounter bribe/surrender resolution |
+| Justice | Proactive `BRIBE_POLICE`, jail booking/confiscation (`jailed`/`jail`), deterministic `PAY_BAIL`/`SERVE_JAIL_TIME`, and justice events |
 | Charity / Reputation | Integer-scaled charity formula, bounded reputation, future trust effects |
 | Channels | Unlock requirements and costs, channel-specific price/risk/success modifiers, passive order previews, daily upkeep/locking, capacity bonuses |
 | Progression | XP/level thresholds, skill points, deterministic `LEARN_SKILL`, skill bonus, and progression events; stats remain reserved |
@@ -1068,7 +1145,7 @@ Systems are small functions/modules rather than one large `GameState` class. The
 - **PreloadScene:** Loads every configured district Tiled map via the pure relative URL helper (`assets/maps/<tilemapKey>.tmj`, never leading-slash `/assets/...`) plus the bitmap font (`tileset-16` runtime texture via Boot) using relative asset URLs; show a loading bar.
 - **MainMenuScene:** Title screen with New Game, Continue, and Load Game (no settings placeholder in the slice). This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only canvas seed input is shown when `import.meta.env.DEV`).
 - **WorldScene:** Builds/rebuilds the active district from state/content via pure `buildDistrictWorld` (tilemap, player, NPCs, supplier, charity, collision, interaction targets, camera bounds). On new game, load, or travel it disposes prior map layers/entities/controllers/subscriptions, creates destination entities and prompts, and emits interaction prompt changes (`candyland:prompt-changed`) for the HUD; the prompt is drawn by the HUD, not world-space text. It also re-syncs on scene resume.
-- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals (including City Map, Skills, and Channels), toasts, and save/load screens. After successful travel dispatch it closes City Map and Pause only on success and refreshes both HUD and world; on rejection it keeps the map open with a readable error. Travel feedback adds a toast and confirm tone. The pause-menu Skills screen uses `selectSkillsView` and dispatches `LEARN_SKILL`; on success it stays open and refreshes (toast/audio via `SkillLearned`/`LevelUp` events), and on failure it stays open with an inline error. The pause-menu Channels screen uses `selectChannelsView`/`selectChannelOrderView` and dispatches `UNLOCK_CHANNEL`/`RUN_PASSIVE_SALE`; it stays open and refreshes on success and shows inline errors on failure. `syncStatusScreens` replaces open modals with the police/arrest screens if a passive order or upkeep-related day rollover enters an encounter or arrest state; channel events (`ChannelUnlocked`, `ChannelLocked`, `UpkeepCharged`, `PassiveSaleCompleted`, `PassiveSaleRejected`) map to toasts/audio.
+- **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals (including City Map, Skills, Channels, and Bribe), toasts, and save/load screens. After successful travel dispatch it closes City Map and Pause only on success and refreshes both HUD and world; on rejection it keeps the map open with a readable error. Travel feedback adds a toast and confirm tone. The pause-menu Skills screen uses `selectSkillsView` and dispatches `LEARN_SKILL`; on success it stays open and refreshes (toast/audio via `SkillLearned`/`LevelUp` events), and on failure it stays open with an inline error. The pause-menu Channels screen uses `selectChannelsView`/`selectChannelOrderView` and dispatches `UNLOCK_CHANNEL`/`RUN_PASSIVE_SALE`; it stays open and refreshes on success and shows inline errors on failure. The pause-menu Bribe screen uses `selectProactiveBribeView` and dispatches `BRIBE_POLICE`; it stays open and refreshes on success/failure outcomes that remain `playing`, shows inline outcomes/errors, and Escape closes only Bribe back to Pause; a failed proactive bribe that starts `policeEncounter` lets `syncStatusScreens` clear modals and open the police screen. `syncStatusScreens` replaces open modals with the police screen for `policeEncounter` or the non-dismissible Jail screen for `jailed` (replacing the old arrest screen) after any order, upkeep/rollover, proactive bribe, or load/import transition; when bail/serve resolves to `playing`, it closes the Jail modal and returns world control. Channel events (`ChannelUnlocked`, `ChannelLocked`, `UpkeepCharged`, `PassiveSaleCompleted`, `PassiveSaleRejected`), heat/justice events (`HeatDecayed` optional info/tone, `ProactiveBribeAccepted`/`ProactiveBribeRejected`, `JailBooked`, `BailPaid`, `JailTimeServed`), and existing events map to toasts/audio. `currentInputContext` treats `jail`/`bribe` as blocked/modal contexts appropriately and world input remains blocked while `jailed`.
 
 The UI scene must not duplicate simulation rules. It renders view models and dispatches commands/session operations.
 
@@ -1099,7 +1176,7 @@ The first version builds a small reusable toolkit instead of creating every menu
 - `Label` and bitmap-font typography helpers
 - `ProgressBar` for heat, XP, and health-like meters
 - `QuantitySelector`
-- `ListView` for inventory, save slots, dialogue choices, City Map district rows (current/visited badges, disabled current district), Skills rows (rank/bonus/status badges), and Channels rows (active/locked/owned badges)
+- `ListView` for inventory, save slots, dialogue choices, City Map district rows (current/visited badges, disabled current district), Skills rows (rank/bonus/status badges), and Channels rows (active/locked/owned badges); Bribe and Jail screens use buttons/labels plus availability and inline message text
 - `Modal` with focus trapping and input blocking on a modal stack (`src/ui/ModalStack.ts` stores previous focus tokens so closing a modal restores focus to the control/screen underneath)
 - `Toast` plus the pure `ToastQueue` presenter for transient feedback
 - `TextInput` canvas field for numeric charity entry and the DEV-only seed override
@@ -1124,16 +1201,16 @@ The theme centralizes palette colors, bitmap font key/sizes, border thickness, s
 
 | Context | `Escape` | `Enter`/`E`/`Space` | `P` | `I`/`Tab` |
 |---|---|---|---|---|
-| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load, City Map, Skills, Channels) | Close/cancel top modal (skips dialogue actions); City Map/Skills/Channels Escape returns to Pause | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
+| Top non-blocking modal/dialogue open (dialogue, sale, inventory, supplier, charity, save/load, City Map, Skills, Channels, Bribe) | Close/cancel top modal (skips dialogue actions); City Map/Skills/Channels/Bribe Escape returns to Pause | Activate focused control / confirm | Ignored (never opens Pause over another modal) | Ignored |
 | Pause menu open | Close pause and resume | Activate focused control | Close pause and resume | Ignored |
 | Police encounter modal open | Ignored (must resolve via Bribe or Accept Arrest; never opens Pause) | Activate focused control (Bribe/Accept Arrest) | Ignored | Ignored |
 | No modal, `status === 'playing'` | Open pause menu | World Interact | Open pause menu | Toggle inventory screen |
 | Title screen | Ignored | Activate focused title action | Ignored | Ignored |
-| Arrest screen (`status === 'arrested'`) | Ignored | Activate focused arrest action (Load Game/New Game) | Ignored | Ignored |
+| Jail screen (`status === 'jailed'`) | Ignored (non-dismissible) | Activate focused jail action (Pay Bail/Serve Time/Load Game/New Game) | Ignored | Ignored |
 
-- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. City Map, Skills, and Channels are `cityMap`/`skills`/`channels` modals pushed on top of Pause from pause-menu buttons; `Escape` closes only the submenu back to Pause, and no new global hotkey or input-precedence rule is added. The pause panel has eight buttons (`Resume`, `City Map`, `Skills`, `Channels`, `Save Game`, `Load Game`, `Sound`, `Return to Title`) laid out inside `640×360`. `Escape` never dismisses the police encounter or arrest screen.
-- `P` opens or closes Pause only with an empty modal stack in `playing`; it is ignored in dialogue, all other modals, `policeEncounter`, title, and `arrested`.
-- `I`/`Tab` toggles the inventory screen only while `status === 'playing'` with no blocking modal; it is ignored inside dialogue, all other modals, `policeEncounter`, title, and `arrested`.
+- Pressing `Escape` closes the topmost non-blocking modal first; Pause opens only when the modal stack is empty and `status === 'playing'`, and Pause itself closes on `Escape`. City Map, Skills, Channels, and Bribe are `cityMap`/`skills`/`channels`/`bribe` modals pushed on top of Pause from pause-menu buttons; `Escape` closes only the submenu/popup back to Pause, and no new global hotkey or input-precedence rule is added. Bribe is pushed over `pause`; a proactive-bribe failure that starts `policeEncounter` clears the modal stack and opens the police screen. The pause panel has nine buttons in order (`Resume`, `City Map`, `Skills`, `Channels`, `Bribe`, `Save Game`, `Load Game`, `Sound`, `Return to Title`) laid out inside `640×360` with `PAUSE_MENU_BUTTON_COUNT = 9` and no overlap; screens use selector/layout helpers rather than hardcoded coordinates. `Escape` never dismisses the police encounter or Jail screen, and world actions/saving remain blocked while `jailed`.
+- `P` opens or closes Pause only with an empty modal stack in `playing`; it is ignored in dialogue, all other modals, `policeEncounter`, `jailed`, and title.
+- `I`/`Tab` toggles the inventory screen only while `status === 'playing'` with no blocking modal; it is ignored inside dialogue, all other modals, `policeEncounter`, `jailed`, and title.
 - Action keys are edge-triggered (`JustDown`) and consumed by the active context. After a modal/dialogue closes, a short input suppression (`150 ms` or until key-up) prevents the closing key press from re-triggering world Interact on a nearby NPC.
 - `preventDefault()` is applied to game keys (`Arrow*`, `Space`, `Tab`, and other handled keys) so `Tab` does not traverse browser focus and arrows/space do not scroll the page.
 - Held keys are cleared on `window.blur`, on `document.visibilitychange` when hidden, and when opening the native file picker, so keys do not stick after Alt-Tab or dialogs.
@@ -1143,7 +1220,7 @@ The theme centralizes palette colors, bitmap font key/sizes, border thickness, s
 ### 9.5 Visual presentation
 
 - Use nearest-neighbor texture filtering (`pixelArt: true`, `antialias: false`, `roundPixels: true`) for pixel art.
-- **Logical canvas resolution:** `640×360` (16:9). The world camera uses `2×` zoom, giving a `320×180` logical pixel-art world view; UI renders at native `640×360` logical units. Phaser Scale `FIT`/`CENTER_BOTH` fits the canvas into the full-viewport `#game-root`, so at `1280×720` the canvas scales exactly `2×`, and at `1920×1080` exactly `3×`; other viewports use aspect-preserving fit with letterboxing. All MVP screens are laid out to fit within `640×360` without scrolling or clipping (automated layout contract in `tests/ui/font-layout.test.ts`; visual verification at `1280×720`/`1920×1080` is part of the pending host/manual QA pass).
+- **Logical canvas resolution:** `640×360` (16:9). The world camera uses `2×` zoom, giving a `320×180` logical pixel-art world view; UI renders at native `640×360` logical units. Phaser Scale `FIT`/`CENTER_BOTH` fits the canvas into the full-viewport `#game-root`, so at `1280×720` the canvas scales exactly `2×`, and at `1920×1080` exactly `3×`; other viewports use aspect-preserving fit with letterboxing. All MVP screens—including the nine-button pause menu, Bribe screen, Jail screen, Skills, and Channels—are laid out to fit within `640×360` without scrolling, clipping, or overlap (automated layout contract in `tests/ui/font-layout.test.ts`; visual verification at `1280×720`/`1920×1080` is part of the pending host/manual QA pass).
 - Bitmap pixel font (`.fnt` + `.png`) for headings, HUD, dialogue, and menu text; `public/assets/fonts/candyland.fnt` is an XML-format AngelCode descriptor (Phaser 4's bitmap-font loader parses XML) pointing at `candyland.png`, preloaded in `PreloadScene` via relative URLs before any labels are created. Consistent 16-bit palette and pixel-bordered panels (see `src/ui/theme/`).
 - Placeholder shapes/colored rectangles are acceptable until final art is available.
 - Avoid Phaser 4 deprecated Canvas rendering, `GeometryMask`, and `Filter` in the MVP.
@@ -1195,10 +1272,10 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 ### 10.2 Save manager and session behavior
 
-- **Can save:** `canSave(state)` is true only when `status === 'playing'`. Manual save is blocked in `policeEncounter` and `arrested`.
-- **Manual save:** writes envelope to selected manual slot. If the slot is occupied, the UI requires explicit overwrite confirmation; the saved envelope gets a new `saveId`, current `savedAt`, and accumulated `playtimeMs`.
-- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, passive order, restock, donation, successful bribe, valid district travel, or valid `LEARN_SKILL`) increments `clock.day` while `status === 'playing'`, `GameSession` writes the post-command state (including any upkeep deductions/locks) to the dedicated `autosave` slot. Autosave never overwrites manual slots and never runs in `policeEncounter`/`arrested`.
-- **Load:** reads, validates, migrates if supported, validates content references (including unknown skill IDs, out-of-range skill ranks, XP at/above the current level threshold, and inventory above total possible channel capacity), sanitizes position (out-of-bounds/solid → spawn fallback), restores state/progression/accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
+- **Can save:** `canSave(state)` is true only when `status === 'playing'`. Manual save is blocked in `policeEncounter` and `jailed`.
+- **Manual save:** writes envelope to selected manual slot. If the slot is occupied, the UI requires explicit overwrite confirmation; the saved envelope gets a new `saveId`, current `savedAt`, and accumulated `playtimeMs`; stored saves use schema version `4` and content version `1.4.0`.
+- **Autosave:** after any valid domain command (for example `REST_OR_ADVANCE_TIME`, a sale, passive order, restock, donation, successful bribe, `BRIBE_POLICE` success, valid district travel, valid `LEARN_SKILL`, or a `PAY_BAIL`/`SERVE_JAIL_TIME` release that advances into a new day) increments `clock.day` and ends in `status === 'playing'`, `GameSession` writes the post-command state (including any upkeep deductions/locks) to the dedicated `autosave` slot. Autosave never overwrites manual slots, never runs in `policeEncounter`/`jailed`, and never runs on jail booking.
+- **Load:** reads, validates, migrates if supported, validates content references (including unknown skill IDs, out-of-range skill ranks, XP at/above the current level threshold, inventory above total possible channel capacity, and `jailed`/`jail` invariants: `jail` present iff `jailed`, integer `releaseDay >= clock.day` and `>= 1`, nonnegative integer `bailAmount`), sanitizes position (out-of-bounds/solid → spawn fallback), restores state/progression/jail/accumulated playtime, and emits `GameLoaded`. Unknown/invalid content IDs or malformed state are rejected with a user-facing error and leave the current session/storage untouched.
 - **Delete:** deletes a slot after explicit confirmation; other slots are unaffected.
 - **Continue:** selects the most recent valid save across all fixed slots by highest `savedAt`; corrupt/invalid slots are ignored. Ties on equal `savedAt` are broken deterministically by slot priority `slot-1` > `slot-2` > `slot-3` > `autosave`. If no valid save exists, Continue is disabled/shows an empty-state message.
 - **Export:** exports the selected slot's envelope JSON as a file download using relative/browser APIs; no server involved. Slot-backed export requires readable storage; exporting the active in-memory session envelope remains available when storage is unavailable (see below).
@@ -1213,7 +1290,9 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Schema v2 (`add-city-districts`):** `migrateV1ToV2` (registered in `defaultMigrationRegistry` from `1`) clones the envelope, backfills missing runtime entries for every content district (`{ visited: false }`), NPC (`{ relationship: 0, interactions: 0 }`), and channel (`{ unlocked: definition.unlockedByDefault, salesCompleted: 0 }`) while preserving all existing entries/progress/RNG and leaving unknown entries for post-migration validation to reject.
 
-**Schema v3 (`add-passive-sales-channels`):** `CURRENT_SCHEMA_VERSION` is `3`. Migration functions receive a `MigrationContext` containing the active `ContentRegistry`, and `SaveManager` passes its injected content on both load and import. The default `2 -> 3` migration (`migrateV2ToV3`, registered from `2`) clones the envelope, adds `{ unlocked: definition.unlockedByDefault, salesCompleted: 0 }` for every active-content channel missing from `state.channels` (so schema v2 saves gain locked `internet`/`home`/`car` while existing channel entries are preserved), keeps unknown entries for validation rejection, preserves `contentVersion`/progress/RNG/envelope metadata, and sets `schemaVersion` to `3`. Schema v1 saves migrate through `1 -> 2 -> 3`. `SaveEnvelope` remains the sole owner of `schemaVersion`; `GameState` has no `schemaVersion`. Legacy slot exports preserve raw stored envelope data; active-session export and new saves emit schema version `3`. Old-schema `listSlots` metadata still reports the stored schema version before load migration.
+**Schema v3 (`add-passive-sales-channels`):** Migration functions receive a `MigrationContext` containing the active `ContentRegistry`, and `SaveManager` passes its injected content on both load and import. The default `2 -> 3` migration (`migrateV2ToV3`, registered from `2`) clones the envelope, adds `{ unlocked: definition.unlockedByDefault, salesCompleted: 0 }` for every active-content channel missing from `state.channels` (so schema v2 saves gain locked `internet`/`home`/`car` while existing channel entries are preserved), keeps unknown entries for validation rejection, preserves `contentVersion`/progress/RNG/envelope metadata, and sets `schemaVersion` to `3`. Schema v1 saves migrate through `1 -> 2 -> 3 -> 4` today.
+
+**Schema v4 (`add-heat-justice-mechanics`):** `CURRENT_SCHEMA_VERSION` is `4`. `migrateV3ToV4(envelope, context)` is registered from `3`, requires `context.content` for `balance.jail` (throwing `SaveError('migration-missing', ...)` if absent), clones the envelope/state, and converts any schema v3 `status === 'arrested'` state via deterministic booking using the active content balance: set `status = 'jailed'`, set `jail = { releaseDay: clock.day + jail.sentenceDays, bailAmount: jail.bailCost }`, apply floor-percent money and candy confiscation in content item order (removing zero stacks), and clamp heat to `jail.heatAfterBooking`; preserve RNG, `contentVersion`, envelope metadata, and progress with no clock advance or RNG draw. Legacy states with malformed fields needed for booking are left untouched for post-migration validation to reject rather than throwing unexpectedly. For `playing` and `policeEncounter` states, preserve state/progress unchanged and do not add `jail`; preserve unknown runtime entries so post-migration validation still rejects; set `schemaVersion = 4`. Schema v1/v2 saves chain through `1 -> 2 -> 3 -> 4`, and schema v3 playing/encounter saves pass through `3 -> 4` with no `jail` field. `SaveEnvelope` remains the sole owner of `schemaVersion`; `GameState` has no `schemaVersion`. Imports migrate then validate before writing the target slot; legacy exports preserve raw stored envelope data and stored saves are untouched until a new save; active-session export and new saves emit schema version `4` / content version `1.4.0`. Old-schema `listSlots` metadata still reports the stored schema version before load migration.
 
 ---
 
@@ -1249,6 +1328,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - All MVP actions must be keyboard-operable.
 - Focus states must be clearly visible.
 - Heat must not rely on color alone. The HUD displays the numeric heat value and a text label (see bands below).
+- Bribe and Jail screens expose actionable controls and availability/blocked reasons as text, remain keyboard-operable, and use the same focus/trapping rules as other modals.
 - **Heat label bands** (used by selectors and HUD): `0–24` → `Low`; `25–49` → `Watch`; `50–74` → `High`; `75–99` → `Critical`; `100` → `Bust`.
 - Text must meet readable contrast against panels.
 - Avoid rapid full-screen flashing.
@@ -1270,21 +1350,25 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - All-or-nothing sale uses exactly one RNG draw; success/rejection state changes including `npc.interactions`/`relationship`, stats, channel sales count, and `flags.firstSaleCompleted`
 - Zero-stock sale rejection and no state change
 - Heat clamping at 0 and 100; heat label bands
-- Police trigger from any heat-increasing action (including rejected sales)
-- Successful/failed/unaffordable bribe; `ACCEPT_ARREST`; post-bribe heat `< 100`; no money deduction on failed bribe; `stats.bribesAttempted`
+- Police trigger from any heat-increasing action (including rejected sales and failed proactive bribes)
+- Passive heat decay: hour-boundary decrement, clamp at 0, day-rollover ordering after upkeep (`HeatDecayed` then `HeatChanged`), non-playing/invalid/frame-sync/encounter/jail-start/jail-release guards, no RNG, deterministic replay, and save/load schedule preservation
+- Proactive `BRIBE_POLICE`: success (money/heat/time/stats/events), failure (money kept/heat increase/time/stats/events), threshold-triggered encounter ordering (`ClockAdvanced` before `PoliceEncounterStarted`, no decay), invalid/non-playing/low-heat/unaffordable isolation, and one-RNG-draw accounting
+- Encounter bribe success/failure/unaffordable; `ACCEPT_ARREST`; post-bribe heat `< 100`; no money deduction on failed encounter bribe; `stats.bribesAttempted`; booking on failure/accept with default and zero-percent confiscation, floor rounding, candy content order, heat clamp, post-advance release day, and event ordering
+- Jail resolution: `PAY_BAIL` success/unaffordable/invalid status/time/events/no RNG; `SERVE_JAIL_TIME` day calculation, 0-day release, day-rollover upkeep/autosave/events/no RNG; all blocked jail commands (domain and frame-sync) reject unchanged; loaded-state `jailed`/`jail` invariant validation
 - Charity validation, integer formulas, strict split-donation scenario (`$8 + $8` gives +2 reputation vs `$16` gives +3; both reduce heat by 16), reputation clamp, `stats.totalDonated`
-- Action-based clock advancement and day rollover (including `LEARN_SKILL` rollover/autosave eligibility)
+- Action-based clock advancement and day rollover (including `LEARN_SKILL` rollover/autosave eligibility and eligible passive decay)
 - Deterministic `TRAVEL_TO_DISTRICT`: successful spawn/facing/visited/time/events, invalid unknown/same/blocked-status isolation, RNG isolation, time rollover, autosave eligibility, replay determinism, and save/load restoration in Uptown
-- Autosave trigger from any valid command that increments `clock.day` while playing (including a non-rest sale or travel crossing midnight), never in `policeEncounter`/`arrested`
-- Save eligibility (blocked in encounter/arrested), Continue selection with timestamp tie-break, schema v1→v2→v3 and v2→v3 content-aware migrations on load and import (real legacy fixture, backfill defaults, preserved progress/RNG/contentVersion/saveId/target slot, unknown-entry rejection), corrupt/future rejection, content/version validation, out-of-bounds position fallback
+- Autosave trigger from any valid command that increments `clock.day` while ending `playing` (including a non-rest sale, travel crossing midnight, or jail release with upkeep), never in `policeEncounter`/`jailed` and never on jail booking
+- Save eligibility (blocked in encounter/jailed), Continue selection with timestamp tie-break, schema v1→v2→v3→v4 / v2→v3→v4 / v3→v4 content-aware migrations on load and import (legacy arrested→jailed conversion with terms/confiscation/heat reset, playing/encounter preservation with no `jail`, real legacy fixture chain, backfill defaults, preserved progress/RNG/contentVersion/saveId/envelope metadata/target slot, unknown-entry rejection), corrupt/future rejection, content/version validation, out-of-bounds position fallback
 - Shipped two-district content/map validation and Uptown rejection cases; map URL helper/preload list; pure district-world markers/collision/targets; City Map selector/HUD district updates
-- Shipped skill/balance validation, progression replay/save-load persistence with valid level-ups/learning, invalid progression save rejection, Skills selector and screen-state helpers (initial learnable selection, blocked-row inline reasons, submit-error precedence), source-wiring assertions, and pause eight-button layout
+- Shipped skill/balance validation, progression replay/save-load persistence with valid level-ups/learning, invalid progression save rejection, Skills selector and screen-state helpers (initial learnable selection, blocked-row inline reasons, submit-error precedence), source-wiring assertions, and pause nine-button layout
 - Passive channel unlock/order/upkeep/capacity integration and replay/save-load flows, status/encounter isolation, invalid-command isolation, and channel selector/screen-wiring tests
+- Justice selectors (`selectProactiveBribeView`, `selectJailView` eligibility/reasons, safe fallback), Bribe/Jail screen wiring, pause nine-button layout, and heat/justice integration/replay/save-load sequences across fresh and loaded sessions
 - Seeded RNG reproducibility (including documented seed rolls `0.155682`/`0.966211`) and RNG isolation for invalid commands
 
 **Content validation tests**
 
-- Unique IDs including combined charity/supplier `InteractionId` collisions, skill duplicate/empty IDs, cross-references, numeric ranges (including skill ranks/bonuses and progression balance), MVP `ItemKind` (`candy`/`consumable`), and channel skill unlock rank bounds
+- Unique IDs including combined charity/supplier `InteractionId` collisions, skill duplicate/empty IDs, cross-references, numeric ranges (including skill ranks/bonuses, progression balance, `heatDecayMinutesPerPoint`, `proactiveBribe` fields including `minHeat 1..99`, and `jail` fields including `heatAfterBooking 0..99`/percent ranges), MVP `ItemKind` (`candy`/`consumable`), and channel skill unlock rank bounds
 - Dialogue graph integrity and action references
 - Map `.tmj` contract via `node:fs`: layers, object classes, `contentId` references, embedded tileset metadata, tile size, external `.tsx` rejection
 - Economic sanity: positive expected margin at low heat after restock and charity mitigation
@@ -1296,10 +1380,12 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Integration tests**
 
-- New game → restock → sale → rejected sale → heat threshold → police encounter → bribe/arrest
+- New game → restock → sale → rejected sale → heat threshold → police encounter → encounter bribe / failed bribe → jail → Pay Bail / Serve Time recovery
+- New game → passive decay + proactive bribe success/failure + threshold encounter → jail/bail/serve across save/load and fresh deterministic sessions
 - New game → charity donation → heat reduction and reputation
-- Save → serialize → load → continue with identical state including progression (`level`/`xp`/`skillPoints`/`skills`), clock, and RNG continuation
+- Save → serialize → load → continue with identical state including progression (`level`/`xp`/`skillPoints`/`skills`), `jail` invariants/legacy migration, clock, and RNG continuation
 - Sale → level-up → `LEARN_SKILL` → save/load and mid-sequence/fresh two-session replay determinism; invalid learn commands leave state/clock/RNG/autosave unchanged
+- Jail release day-rollover upkeep/autosave integration (serve/pay bail) and blocked-status isolation
 - Cross-slot import target override and saveId preservation
 - Corrupt slot listing isolation, storage quota/unavailable error propagation, unavailable-storage degraded path where slot operations fail typed `unavailable` while active-session export still produces a valid envelope
 - Same seed + command sequence → strict deep-equal `GameState` and `GameEvent[]`
@@ -1312,20 +1398,26 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - Clock formatting (`Day 1 08:00`)
 - Dialogue view model with choices/actions
 - Save-slot metadata and Continue selection
-- Skills view-model (level, XP-to-next, progress fraction, skill points, learn time, rank/bonus/min-max availability reasons) and screen state helpers (initial selection, selection preservation/preference, blocked-row messages, submit-error precedence, bounded wrapping wiring, and pause eight-button layout)
+- Skills view-model (level, XP-to-next, progress fraction, skill points, learn time, rank/bonus/min-max availability reasons) and screen state helpers (initial selection, selection preservation/preference, blocked-row messages, submit-error precedence, bounded wrapping wiring, and pause nine-button layout)
 - Channels view-model (row status/badges, unlock requirement text/blocked reasons, capacity, initial passive selection, order previews/clamps/out-of-stock errors) and screen wiring assertions
+- Justice view-models (proactive bribe cost/success/reduction/failure/eligibility/reasons; jail bail/release-day/affordability/summary/safe fallback) and Bribe/Jail screen wiring assertions
+
+**Automated browser E2E (Playwright)**
+
+- `tests/e2e/` drives the production build at `/candyland/` using the read-only `?qa=1` bridge and deterministic seed/save fixtures; specs cover AC1–AC22 including pause/City Map/Skills/Channels/Bribe/Jail flows, legacy save migrations (v1→v4 and v3 arrested→v4 jailed), and console/network-error checks. `npm run test:e2e:list` verifies spec discovery without a browser; live runs require a Chromium binary (`npx playwright install chromium`). See `docs/qa/browser-automation.md`.
 
 ### Manual browser verification
 
-> **Container note (2026-12-31):** this checklist (extended for `add-city-districts`, `add-progression-and-skills`, and `add-passive-sales-channels`) was verified with automated test/typecheck/lint/boundary/build/OpenSpec-validation checks locally, but a browser binary is not installed in the agent container. Live browser execution (including both maps under a nested subpath, City Map travel, Uptown interactions, pause-menu Skills learning/refresh/inline errors, pause-menu Channels unlock/order/visual checks, and browser save migration) remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`. Docker CLI is also unavailable in the agent container, so Dockerfile/compose validation is static only.
+> **Container note (2026-12-31):** this checklist (extended for `add-city-districts`, `add-progression-and-skills`, `add-passive-sales-channels`, and the active `add-heat-justice-mechanics` change) was verified with automated test/typecheck/lint/boundary/build/OpenSpec-validation checks where noted in the QA checklist, but a browser binary is not installed in the agent container. Live browser execution (including both maps under a nested subpath, City Map travel, Uptown interactions, pause-menu Skills learning/refresh/inline errors, pause-menu Channels unlock/order/visual checks, nine-button pause/Bribe/Jail visual checks, and browser save v3→v4 migration) remains a host-side manual QA pass (with updated Playwright E2E specs available for live runs where Chromium is installed) and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`. Docker CLI is also unavailable in the agent container, so Dockerfile/compose validation is static only.
 
 - `npm run dev` starts the game locally (binding `0.0.0.0` in the container).
 - `npm run build` produces a static `dist/` bundle.
 - The production build loads from a nested subpath (for example `/candyland/`) with no 404s.
 - WebGL-unavailable fallback displays a readable message.
-- Refresh after save restores the correct state including level, XP, skill points, and skill ranks; corrupt slot/quota errors behave; unavailable storage disables slot actions but active-session export still downloads.
+- Refresh after save restores the correct state including level, XP, skill points, skill ranks, and jail invariants; corrupt slot/quota errors behave; unavailable storage disables slot actions but active-session export still downloads.
 - Pause → Skills shows level/XP/skill points, skill rows, and disabled/blocked reasons; learning updates rank/points/bonus and clock with toast/audio; Escape returns to Pause.
-- Keyboard and mouse both work in menus; `Escape`/`P`/`I`/`Tab` precedence and input suppression behave, including `P` and `I`/`Tab` being ignored in modals, dialogue, `policeEncounter`, title, and `arrested`.
+- Pause → Bribe shows heat/money/cost/success/reduction/failure/eligibility with disabled/inline reasons; Offer Bribe updates state and refreshes in place, failure at heat 100 opens the police encounter, and Escape returns only to Pause. Jail screen shows bail/release-day terms and blocks world actions/saving/Escape; Pay Bail/Serve Time release to playing and Load Game/New Game recover.
+- Keyboard and mouse both work in menus; `Escape`/`P`/`I`/`Tab` precedence and input suppression behave, including `P` and `I`/`Tab` being ignored in modals, dialogue, `policeEncounter`, `jailed`, and title; the nine-button pause fits at `1280×720`/`1920×1080` without overlap.
 - Movement is blocked by collisions; diagonal speed matches cardinal; facing follows horizontal priority.
 - Modals block world movement; blur/visibility clears held keys.
 - Audio unlocks only after title gesture; mute works; hidden tab suspends audio.
@@ -1381,7 +1473,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 ### AC8: Trigger the police threshold
 
 **Given** the player's heat is below 100,  
-**When** any valid action (including a rejected sale) makes heat reach or exceed 100,  
+**When** any valid action (including a rejected sale or a failed proactive bribe) makes heat reach or exceed 100,
 **Then** heat is clamped to 100, the game enters the police encounter state, world movement is blocked, the police modal appears, and manual save is unavailable.
 
 ### AC9: Resolve an encounter with a bribe
@@ -1393,8 +1485,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 ### AC10: Fail a bribe or accept arrest
 
 **Given** a police encounter is active,  
-**When** the bribe check fails or the player chooses Accept Arrest (or cannot afford the bribe),  
-**Then** a failed bribe does not deduct money, the game enters the arrested state, shows the arrest screen, blocks further run actions, and only load/new-game recovery is available.
+**When** the encounter bribe check fails or the player chooses Accept Arrest (including when the bribe is unaffordable),
+**Then** a failed encounter bribe does not deduct the bribe fee, the game enters non-terminal `jailed` (clearing the encounter; failed bribe advances 5 minutes, Accept Arrest advances no clock/RNG), sets `jail = { releaseDay: clock.day + jail.sentenceDays, bailAmount: jail.bailCost }` (defaults release next day / `$100`), confiscates `floor(money * 25%)` and `floor(candy stack * 50%)` per candy stack in content order, clamps heat to `jail.heatAfterBooking` (`25`), and emits `PlayerArrested`/`JailBooked` plus booking events (and `BribeRejected` on failed bribe); the non-dismissible Jail screen shows run summary, bail/release-day terms, Pay Bail (disabled with reason when unaffordable), Serve Time, Load Game, and New Game; world actions and saving are blocked, Escape does not dismiss it, `PAY_BAIL`/`SERVE_JAIL_TIME` release to `playing`, and Load Game/New Game remain available as recovery.
 
 ### AC11: Donate to charity
 
@@ -1406,7 +1498,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the player has made progress while `playing`,  
 **When** they save to a slot, refresh the browser, and load that slot,  
-**Then** money, heat, reputation, inventory, player position/facing, district, clock, flags, stats, status, progression (`level`/`xp`/`skillPoints`/`skills`), and RNG state are restored; event-log-dependent state no longer exists; saving is blocked in `policeEncounter`/`arrested`, and out-of-bounds/solid saved positions fall back to the district spawn point.
+**Then** money, heat, reputation, inventory, player position/facing, district, clock, flags, stats, status, progression (`level`/`xp`/`skillPoints`/`skills`), and RNG state are restored; event-log-dependent state no longer exists; new saves use schema `4`/content `1.4.0` and supported older schemas migrate on load/import (including v3 legacy `arrested` → booked `jailed` with terms/confiscation/heat reset, playing/encounter preserved without `jail`, and v1/v2 chaining to v4); loaded-state validation enforces `jail` present iff `jailed` with integer `releaseDay >= clock.day` and nonnegative integer `bailAmount`; saving is blocked in `policeEncounter`/`jailed` while Load Game/New Game remain available, autosave fires on valid playing day-rollover commands including jail releases, and out-of-bounds/solid saved positions fall back to the district spawn point.
 
 ### AC13: Export and import a save
 
@@ -1418,7 +1510,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the same seed and the same sequence of valid commands,  
 **When** two game instances process those commands,  
-**Then** they produce strict deep-equal final `GameState` and emitted `GameEvent[]`; invalid commands (including invalid `LEARN_SKILL`) consume no RNG draws; saves continue the same RNG sequence, including mid-sequence progression/learning.
+**Then** they produce strict deep-equal final `GameState` and emitted `GameEvent[]`; invalid commands (including invalid `LEARN_SKILL`, `BRIBE_POLICE`, `PAY_BAIL`, and `SERVE_JAIL_TIME`) consume no RNG draws; saves continue the same RNG sequence, including mid-sequence progression/learning, passive heat decay, proactive bribery, and jail/bail/serve sequences.
 
 ### AC15: Core/UI boundary
 
@@ -1448,19 +1540,25 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the player is in `downtown` and opens `City Map` from the pause menu,
 **When** they confirm travel to `uptown`,
-**Then** `TRAVEL_TO_DISTRICT` validates and resolves deterministically with no RNG draw, places the player at Uptown's spawn facing down, marks Uptown visited, advances the clock by `travelTimeCostMinutes` (30), emits `DistrictTraveled` and `ClockAdvanced`, closes City Map and Pause only after success, renders Uptown's map/NPC/supplier/charity entities, and updates the HUD to `Uptown`; current-district selects/cancels and blocked/unknown travel leave state/time/RNG unchanged, and schema v1 saves continue via content-aware v1→v2→v3 migration.
+**Then** `TRAVEL_TO_DISTRICT` validates and resolves deterministically with no RNG draw, places the player at Uptown's spawn facing down, marks Uptown visited, advances the clock by `travelTimeCostMinutes` (30), emits `DistrictTraveled` and `ClockAdvanced`, closes City Map and Pause only after success, renders Uptown's map/NPC/supplier/charity entities, and updates the HUD to `Uptown`; current-district selects/cancels and blocked/unknown travel leave state/time/RNG unchanged, and schema v1 saves continue via content-aware v1→v2→v3→v4 migration.
 
 ### AC20: Progression and skills (add-progression-and-skills)
 
 **Given** the player is playing with shipped content (`xpPerSuccessfulSale` 20, `xpPerLevel` 100, `learnSkillTimeCostMinutes` 15, skills Smooth Talker and Cold Reader),
 **When** they complete successful sales, level up, and learn a skill from the pause-menu Skills screen,
-**Then** successful sales award flat XP with no extra RNG draw and rejected/invalid sales award none; level thresholds `xpPerLevel * L` carry remainder, support multiple level-ups, grant +1 skill point per level, and emit `XpGained`/`LevelUp`; Skills shows level/XP progress/skill points/rows with rank, bonus, and availability reason; `LEARN_SKILL` validates playing/known skill/max rank/skill points, spends one point, raises rank, advances time with rollover/autosave, consumes no RNG, and emits `SkillLearned`/`ClockAdvanced`; learned ranks increase sale preview skill bonus; invalid learning leaves state/clock/RNG unchanged and keeps the screen open with an inline error; Escape returns to Pause; progression persists through schema 3 save/load and deterministic replay.
+**Then** successful sales award flat XP with no extra RNG draw and rejected/invalid sales award none; level thresholds `xpPerLevel * L` carry remainder, support multiple level-ups, grant +1 skill point per level, and emit `XpGained`/`LevelUp`; Skills shows level/XP progress/skill points/rows with rank, bonus, and availability reason; `LEARN_SKILL` validates playing/known skill/max rank/skill points, spends one point, raises rank, advances time with rollover/autosave, consumes no RNG, and emits `SkillLearned`/`ClockAdvanced`; learned ranks increase sale preview skill bonus; invalid learning leaves state/clock/RNG unchanged and keeps the screen open with an inline error; Escape returns to Pause; progression persists through current schema 4 save/load and deterministic replay.
 
 ### AC21: Passive sales channels (add-passive-sales-channels)
 
-**Given** the player is playing with shipped content (`contentVersion` 1.3.0; `street` active default; passive `internet` unlock `$80`/price `x0.9`/risk `x0.5`/success `+0.10`; `home` unlock `$120`/price `x1.0`/risk `x0.5`/success `+0.05`/upkeep `$10/day`/capacity `+10`; `car` unlock `$200`/price `x1.1`/risk `x0.75`/success `+0`/upkeep `$5/day`/capacity `+20`; `passiveSaleTimeCostMinutes` 20),
+**Given** the player is playing with shipped content (`contentVersion` 1.4.0; `street` active default; passive `internet` unlock `$80`/price `x0.9`/risk `x0.5`/success `+0.10`; `home` unlock `$120`/price `x1.0`/risk `x0.5`/success `+0.05`/upkeep `$10/day`/capacity `+10`; `car` unlock `$200`/price `x1.1`/risk `x0.75`/success `+0`/upkeep `$5/day`/capacity `+20`; `passiveSaleTimeCostMinutes` 20),
 **When** they open `Channels` from Pause, unlock a passive channel, select owned candy and quantity, preview and confirm a passive order, and roll over a day while playing,
-**Then** `UNLOCK_CHANNEL` validates/all-or-nothing pays aggregated money/item costs and skill prerequisites with no RNG/time and emits `ChannelUnlocked` plus cost events; locked/unknown/duplicate/invalid unlocks leave state/clock/RNG unchanged; `RUN_PASSIVE_SALE` requires an unlocked passive channel and positive integer stock-limited quantity, uses one seeded RNG draw with the no-NPC price/success/risk formula, applies proceeds/stock/heat/XP/levels/statistics and `passiveSaleTimeCostMinutes` time, triggers police at heat 100, and emits `PassiveSaleCompleted` or `PassiveSaleRejected`; invalid orders leave state/clock/RNG unchanged; valid day-rollover commands while playing charge unlocked channel upkeep in content order (`UpkeepCharged` plus aggregate `MoneyChanged`) and lock unaffordable channels (`ChannelLocked`), while invalid/frame-sync/encounter/arrest outcomes charge nothing; unlocked capacity bonuses expand restocking and save validation accepts up to total possible capacity; `Channels` shows channel badges/requirements/upkeep/capacity, disables active/unavailable actions with inline reasons, previews orders, refreshes in place after success, shows inline errors, and Escape returns to Pause with no new hotkey; schema v2 saves migrate to v3 by backfilling new channel runtime entries while v1 saves migrate through v1→v2→v3 preserving progress/RNG/contentVersion; passive orders/upkeep replay deterministically and autosave on day rollover with post-upkeep state.
+**Then** `UNLOCK_CHANNEL` validates/all-or-nothing pays aggregated money/item costs and skill prerequisites with no RNG/time and emits `ChannelUnlocked` plus cost events; locked/unknown/duplicate/invalid unlocks leave state/clock/RNG unchanged; `RUN_PASSIVE_SALE` requires an unlocked passive channel and positive integer stock-limited quantity, uses one seeded RNG draw with the no-NPC price/success/risk formula, applies proceeds/stock/heat/XP/levels/statistics and `passiveSaleTimeCostMinutes` time, triggers police at heat 100, and emits `PassiveSaleCompleted` or `PassiveSaleRejected`; invalid orders leave state/clock/RNG unchanged; valid day-rollover commands while playing charge unlocked channel upkeep in content order (`UpkeepCharged` plus aggregate `MoneyChanged`) and lock unaffordable channels (`ChannelLocked`), while invalid/frame-sync/encounter/`jailed` outcomes charge nothing (jail releases into `playing` after day rollover do charge upkeep and can autosave); unlocked capacity bonuses expand restocking and save validation accepts up to total possible capacity; `Channels` shows channel badges/requirements/upkeep/capacity, disables active/unavailable actions with inline reasons, previews orders, refreshes in place after success, shows inline errors, and Escape returns to Pause with no new hotkey; schema v2 saves migrate through v2→v3→v4 by backfilling new channel runtime entries and preserving playing/encounter state without `jail`, while v1 saves migrate through v1→v2→v3→v4 preserving progress/RNG/contentVersion; passive orders/upkeep replay deterministically and autosave on day rollover with post-upkeep state.
+
+### AC22: Passive heat decay, proactive bribery, and jail/justice (add-heat-justice-mechanics)
+
+**Given** the player is playing with shipped content (`contentVersion` 1.4.0; `heatDecayMinutesPerPoint` 60; proactive bribe `cost` 30/`successChance` 0.6/`heatReduction` 25/`failureHeatIncrease` 20/`minHeat` 1; jail `sentenceDays` 1/`bailCost` 100/`bailTimeCostMinutes` 10/`confiscateMoneyPercent` 25/`confiscateCandyPercent` 50/`heatAfterBooking` 25; nine-button pause menu including `Bribe`),
+**When** they advance action time while playing, use the pause-menu `Bribe` screen for `BRIBE_POLICE`, fail an encounter bribe or `ACCEPT_ARREST`, resolve jail via `PAY_BAIL` or `SERVE_JAIL_TIME`, and load/import legacy or malformed saves,
+**Then** valid commands that start and end in `playing` apply deterministic passive decay after handler/upkeep effects using the absolute action clock (`min(heat, floor(absMinutes(next)/heatDecayMinutesPerPoint) - floor(absMinutes(prev)/heatDecayMinutesPerPoint))`, `HeatDecayed` then `HeatChanged` only on a drop, no RNG/time; no decay for invalid/frame-sync/encounter/jail paths or jail releases; save/load preserves the schedule); `Bribe` opens a blocking `bribe` modal over Pause showing heat/money/cost/success/reduction/failure/eligibility with Offer Bribe disabled and inline reason when heat < `minHeat` or money < `cost`, stays open and refreshes in place for non-encounter outcomes, ignores P/I/Tab, and Escape closes only Bribe back to Pause with no new hotkey; valid `BRIBE_POLICE` consumes one seeded RNG draw, increments `stats.bribesAttempted`, advances `5` minutes, and on success deducts `$30`/reduces heat by `25` with `ProactiveBribeAccepted`, `MoneyChanged`, `HeatChanged`, `ClockAdvanced`, or on failure keeps money/adds `20` heat with `ProactiveBribeRejected`, `HeatChanged`, `ClockAdvanced` (and `PoliceEncounterStarted` after `ClockAdvanced`, replacing modals with the Police Encounter screen when heat reaches 100, with no decay), while invalid attempts leave state/clock/RNG/events unchanged; failed encounter `OFFER_BRIBE` (no fee deducted, +5 min) and `ACCEPT_ARREST` (no RNG/fee/time) book `jailed` with `jail = { releaseDay: clock.day + sentenceDays, bailAmount: bailCost }`, floor-percent money (`25%`) and per-candy-stack (`50%`, content order) confiscation, heat clamped to `25`, and `PlayerArrested`, `JailBooked`, then applicable booking cost/heat events; the non-dismissible `Jail` screen replaces the arrest screen, shows summary/bail/release day/Pay Bail (disabled with reason when unaffordable)/Serve Time/Load Game/New Game, blocks world actions/saving and ignores Escape/P/I/Tab, and closes with world control restored after successful `PAY_BAIL` (deducts bail, advances 10 minutes, `BailPaid`/`MoneyChanged`/`ClockAdvanced`, no RNG) or `SERVE_JAIL_TIME` (advances `max(0, releaseDay - clock.day) * 1440` minutes, `JailTimeServed`/`ClockAdvanced`, no RNG; day-rollover upkeep and post-release autosave apply); only `PAY_BAIL`/`SERVE_JAIL_TIME` are valid while `jailed` and all other commands reject unchanged; schema v4 migrations convert legacy schema v3 `arrested` saves to booked `jailed` with terms/confiscation/heat reset while preserving RNG/contentVersion/metadata, preserve schema v3 `playing`/`policeEncounter` states without `jail`, chain v1/v2 saves through `1 -> 2 -> 3 -> 4`, leave stored data untouched until a new save, and emit schema `4`/content `1.4.0` for new saves; loaded-state validation rejects malformed `jail` invariants; no new dependencies/hotkeys/Docker changes are introduced, and host/manual browser QA remains pending.
 
 ### AC-to-capability mapping
 
@@ -1475,9 +1573,9 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 | AC7 | `candy-sales` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (UI) |
 | AC8 | `risk-and-consequences` | `add-simulation-core` |
 | AC9 | `risk-and-consequences` | `add-simulation-core` |
-| AC10 | `risk-and-consequences` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screens) |
+| AC10 | `risk-and-consequences`, `heat-and-justice` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screens), `add-heat-justice-mechanics` (jail booking/confiscation/Jail screen) |
 | AC11 | `risk-and-consequences` | `add-simulation-core` (rules), `add-canvas-ui-and-saves` (screen) |
-| AC12 | `save-management` | `add-simulation-core` (manager), `add-canvas-ui-and-saves` (browser adapter/UI) |
+| AC12 | `save-management`, `heat-and-justice` | `add-simulation-core` (manager), `add-canvas-ui-and-saves` (browser adapter/UI), `add-heat-justice-mechanics` (schema v4/jail invariants/migration) |
 | AC13 | `save-management` | `add-simulation-core` (validation/override), `add-canvas-ui-and-saves` (UI) |
 | AC14 | `simulation-core` | `add-simulation-core` |
 | AC15 | Boundary tooling | `bootstrap-project` |
@@ -1487,6 +1585,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 | AC19 | `city-districts` | `add-city-districts` |
 | AC20 | `progression-and-skills` | `add-progression-and-skills` |
 | AC21 | `sales-channels` | `add-passive-sales-channels` |
+| AC22 | `heat-and-justice` | `add-heat-justice-mechanics` |
 
 ---
 
@@ -1520,13 +1619,13 @@ The original oversized single change was split into four sequential OpenSpec cha
 - Core ports (`SaveStorage`, `Clock`, `IdGenerator`) and `TransitionDependencies` (`transition` receives `content` only; `Clock`/`IdGenerator` stay in session/save dependencies)
 - Typed state/envelope/content schemas, content validation, action-based clock
 - Seeded RNG, deterministic IDs, RNG isolation
-- Inventory, supplier restock, sales formula, risk/police/bribe/arrest, charity/reputation
+- Inventory, supplier restock, sales formula, risk/police/bribe/jail, charity/reputation
 - Save envelope/manager, migrations, in-memory adapter, import/export validation, corrupt-slot/storage error handling
 - Unit/content/integration/determinism/economic-sanity tests
 
 **Exit criteria**
 
-- Full sale → restock → heat → police → bribe/arrest flow works headlessly.
+- Full sale → restock → heat → police → bribe/jail flow works headlessly.
 - Save/load round-trips; deterministic replay passes strict deep equality.
 - `openspec validate add-simulation-core --strict` passes.
 
@@ -1557,14 +1656,14 @@ The original oversized single change was split into four sequential OpenSpec cha
 - 640×360 canvas UI theme/widgets, bitmap font, modal stack
 - Input precedence, edge-triggered consumption, key clearing, file-picker gesture
 - Title/Continue/New Game (with `?seed=`/dev seed), HUD with heat labels, pause, dialogue choices/actions
-- Inventory, supplier, sale (zero-stock), charity, police/arrest, save/load screens
+- Inventory, supplier, sale (zero-stock), charity, police/jail (arrest later replaced by jail), save/load screens
 - localStorage adapter, Continue selection with tie-break, overwrite/delete confirmations, corrupt-slot badges, quota/unavailable errors, active-session export fallback
 - Audio manager, startup content-validation error screen
 - QA checklist with seeds, manual browser pass, doc sync
 
 **Exit criteria**
 
-- AC1–AC18 pass or have documented exceptions (AC19 is added by `add-city-districts`, AC20 by `add-progression-and-skills`, and AC21 by `add-passive-sales-channels`).
+- AC1–AC18 pass or have documented exceptions (AC19 is added by `add-city-districts`, AC20 by `add-progression-and-skills`, AC21 by `add-passive-sales-channels`, and AC22 by `add-heat-justice-mechanics`).
 - Production build works under a nested subpath with WebGL fallback and audio gesture behavior.
 - `README.md`, `NOTES.md`, `docs/architecture.md`, and `AGENTS.md` reflect the implemented architecture.
 
@@ -1613,7 +1712,7 @@ The original oversized single change was split into four sequential OpenSpec cha
 - `UNLOCK_CHANNEL` and `RUN_PASSIVE_SALE` commands, new passive/upkeep/lock events, deterministic no-NPC preview and order resolution with one RNG draw, XP/levels/heat/encounter/time behavior
 - Daily upkeep charged on valid playing day rollover (content order; lock unaffordable channels), capacity bonuses for restocking/load validation, and channel requirement helpers
 - Save schema v3 with content-aware `migrateV2ToV3` channel backfill (v1 saves migrate through v1→v2→v3)
-- Pure channel selectors, pause-menu `Channels` screen with unlock/order controls/previews/inline errors/refresh, eight-button pause layout, and UIScene dispatch/events/feedback
+- Pure channel selectors, pause-menu `Channels` screen with unlock/order controls/previews/inline errors/refresh, eight-button pause layout (later expanded to nine by `add-heat-justice-mechanics`), and UIScene dispatch/events/feedback
 - Unit/content/migration/integration/replay/selector/screen tests, updated README/NOTES/AGENTS/architecture/QA checklist, and AC21
 
 **Exit criteria**
@@ -1622,6 +1721,25 @@ The original oversized single change was split into four sequential OpenSpec cha
 - Host/manual browser checks (Channels unlock/order/visual fit, live toast/audio, schema v2→v3 browser migration) remain pending/skipped in the agent container because no browser binary exists; Docker-level checks are skipped because the `docker` CLI is unavailable. No dependency/container changes are needed.
 
 **Status:** Implemented and archived at `openspec/changes/archive/2026-12-31-add-passive-sales-channels/`; automated verification passes. Host/manual browser QA pending per the QA checklist.
+
+### Change 8 — `add-heat-justice-mechanics` (active change; implemented on branch pending review/archive)
+
+**Deliverables**
+
+- Content version `1.4.0` with validated `heatDecayMinutesPerPoint` (`60`), `proactiveBribe` (`cost` `30`/`successChance` `0.6`/`heatReduction` `25`/`failureHeatIncrease` `20`/`minHeat` `1`), and `jail` (`sentenceDays` `1`/`bailCost` `100`/`bailTimeCostMinutes` `10`/`confiscateMoneyPercent` `25`/`confiscateCandyPercent` `50`/`heatAfterBooking` `25`) balance fields and validation
+- Deterministic passive heat decay in `transition` post-processing (`HeatDecayed`/`HeatChanged`, absolute-clock interval formula, playing-only, after upkeep, no RNG/time, save/load-preserving)
+- `BRIBE_POLICE` proactive bribery outside encounters (one RNG draw, +5 minutes, stats increment, success/failure outcomes and events, threshold encounter on failure) plus `Bribe` pause-menu entry and `BribeScreen` (`bribe` modal over Pause)
+- Non-terminal `jailed` status with `jail` runtime state; booking helper with deterministic terms, floor-percent money/candy confiscation in content order, heat clamp, and ordered events used by failed `OFFER_BRIBE` and `ACCEPT_ARREST`
+- `PAY_BAIL` and `SERVE_JAIL_TIME` jailed-only commands with no RNG, day-rollover upkeep/autosave on release, loaded-state jail validation, non-dismissible `JailScreen` replacing `ArrestScreen` (Pay Bail/Serve Time/Load Game/New Game), and blocked saving/world/Escape
+- Save schema v4 with content-aware `migrateV3ToV4` converting legacy `arrested` states to booked `jailed` states while preserving playing/encounter states, progress/RNG/contentVersion/envelope metadata, and unknown entries; v1/v2 chain through `1 -> 2 -> 3 -> 4`
+- Pure `justice-selectors.ts`, nine-button pause layout (`PAUSE_MENU_BUTTON_COUNT = 9`), UIScene Bribe/Jail wiring/events/toasts/audio, unit/content/migration/integration/replay/selector/screen/E2E updates, synchronized README/NOTES/AGENTS/architecture/QA/browser-automation docs, and AC22
+
+**Exit criteria**
+
+- `npm run test`, `npm run typecheck`, `npm run typecheck:core`, `npm run lint`, `npm run check:boundaries`, `npm run build`, `npx openspec validate add-heat-justice-mechanics --strict`, `npm run test:e2e:list`, and `git diff --check` pass after parallel core/UI changes merge.
+- Live browser checks (nine-button pause layout, Bribe/Jail flows, schema v3→v4 browser migration, live toast/audio) remain pending/skipped in the agent container when no browser binary is available; Playwright specs are updated and listable without a browser. Docker-level checks are skipped because the `docker` CLI is unavailable and no dependency/container changes are needed.
+
+**Status:** Implemented on branch pending review and archive (`openspec/changes/add-heat-justice-mechanics/`); automated checks and host/manual browser QA pending/skipped as recorded in `docs/qa/vertical-slice-checklist.md`.
 
 ---
 
@@ -1638,18 +1756,24 @@ The original oversized single change was split into four sequential OpenSpec cha
 | Static subpath hosting breaks asset URLs | Blank game on itch.io/GitHub Pages | `base: './'`, relative URLs, nested-path server verification in bootstrap and QA |
 | File picker blocked by browser gesture rules | Import unusable | Hidden input clicked synchronously in pointer/key handler; clear value; restore focus |
 | Save corruption/quota errors | Lost progress or blocked UI | Typed storage errors, per-slot isolation, corrupt badges, no overwrite on invalid import, active-session export fallback while slot import/export require storage |
+| Legacy fixtures/assertions hardcode `arrested`, schema `3`, content `1.3.0`, eight pause buttons | Stale tests/docs or false failures | Migrated fixtures/assertions to `jailed`, schema `4`, content `1.4.0`, nine buttons; keep explicit v1→v4/v2→v4/v3→v4 and legacy arrested conversion tests |
+| Failed-bribe booking confiscation changes money/inventory expectations | Surprising player/test outcomes | Document that failed encounter bribe deducts no fee but booking confiscation still applies; test both default 25%/50% and zero-percent configurations with floor arithmetic |
+| Jail release day rollover triggers upkeep/autosave | Missed deductions or saves on release | Centralize post-command order (handler → upkeep → decay), test `PAY_BAIL`/`SERVE_JAIL_TIME` across midnight with unlocked upkeep channel, confirm booking never autosaves/charges upkeep and release skips passive decay |
+| Pause nine buttons may overlap hint/panel | Clipped or unusable pause controls | Adjust `getPauseMenuButtonRect`/`PAUSE_MENU_BUTTON_COUNT` within `640×360`, add layout bounds/no-overlap tests, and update E2E to use layout/selector helpers instead of raw coordinates |
+| Schema v3 `arrested` migration applies confiscation | Unexpected progress loss on old saves | Deterministic documented booking conversion preserving RNG/contentVersion/metadata; stored data untouched until next save; validation rejects malformed conversions |
+| Absolute-clock decay interval triggers on hour boundaries | Slight timing difference from "N minutes after heat gain" | Accepted trade-off documented in design/spec; no extra state/migration, exact save/load preservation and replay determinism |
 | Large Phaser bundle slows first load | Poor demo experience | Compress assets, code-split where practical, exclude unused assets, measure initial load in QA |
 
 ---
 
 ## 16. Open questions for later decisions
 
-1. Should heat decay passively over in-game time in a future version, or only through charity, bribes, and low-risk behavior? (Deferred; not in slice.)
-2. Should proactive bribery outside encounters be added? (Deferred; reserve `OFFER_BRIBE` context if needed.)
+1. Should heat decay passively over in-game time? (Implemented in `add-heat-justice-mechanics` as deterministic action-time decay, `heatDecayMinutesPerPoint` default `60`; real-time ticks are not planned.)
+2. Should proactive bribery outside encounters be added? (Implemented in `add-heat-justice-mechanics` via `BRIBE_POLICE`/pause `Bribe` screen while keeping encounter-only `OFFER_BRIBE` distinct.)
 3. Should police heat become district-specific? (Deferred.)
 4. What additional branching skill-tree prerequisites and non-sale skill effects should be added later? (Basic XP/levels/skill points and two sale-success skills are implemented in `add-progression-and-skills`; further effects are deferred.)
 5. How should future channel upgrades, district-specific availability, or automated real-time income be added? (Basic internet/home/car passive channels are implemented in `add-passive-sales-channels`; further channel systems are deferred.)
-6. Will arrest remain terminal or become jail/bail/confiscation in a future version? (Slice is terminal.)
+6. Should jail/bail become more elaborate (court mini-game, prison interactions, dynamic bail, lawyer skills)? (Non-terminal jail/bail/confiscation is implemented in `add-heat-justice-mechanics`; those elaborations remain future work.)
 7. What pixel font and art/audio assets will be used, and what are their licenses? (Placeholder/bitmap font required for slice.)
 8. Should mobile touch controls be added after the desktop slice?
 9. At what simulation size, if any, would a Rust/WASM core provide a measurable benefit?
@@ -1670,4 +1794,5 @@ The original oversized single change was split into four sequential OpenSpec cha
 - **2026-12-31:** Implemented the complete vertical slice (`bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`): bitmap font + 640×360 UI/modal stack, central input precedence and suppression, title/HUD/dialogue/all screens, localStorage adapter and browser file picker/download, gesture-gated audio, startup content-validation error screen, and automated selector/controller/storage/audio/input tests. No new npm/runtime dependencies or container changes were required. Host/manual browser QA was not executable in the agent container (no browser binary) and remains recorded as pending in the QA checklist.
 - **2026-12-31:** Implemented `add-city-districts`: second district `uptown` (24×14 Tiled map, Uptown modifiers, Salted Caramel/Jules/uptown-supplier/uptown-charity, content `1.1.0`), deterministic `TRAVEL_TO_DISTRICT` with 30-minute `travelTimeCostMinutes` and `DistrictTraveled` event, save schema v2 with content-aware v1→v2 runtime backfill, multi-map preload and WorldScene rebuild via pure district-world helpers, pause-menu City Map screen/selectors and travel dispatch/feedback, schema/migration/travel/UI/map tests, and synchronized docs/QA. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.
 - **2026-12-31:** Implemented `add-progression-and-skills`: skill content/validation (`smooth-talker`, `cold-reader`, content `1.2.0`), balance progression defaults (`20` XP/sale, `100` XP/level, `15` min learn time), deterministic XP/level-ups (`xpPerLevel * L`, remainder, multiple level-ups, +1 skill point/level, `XpGained`/`LevelUp` events), `LEARN_SKILL`/`SkillLearned` with no RNG and rollover autosave, learned skill bonus in sale previews, pure Skills selectors and pause-menu `SkillsScreen`/modal with inline errors and refresh, progression replay/save-load/selector/content tests, and synchronized docs/QA/AC20. No save schema bump, dependencies, or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.
-- **2026-12-31:** Implemented `add-passive-sales-channels`: passive `internet`/`home`/`car` channels and content validation (content `1.3.0`), `passiveSaleTimeCostMinutes` `20`, `UNLOCK_CHANNEL`/`RUN_PASSIVE_SALE` with new passive/upkeep/lock events and no-NPC deterministic formulas, daily upkeep/locking on playing day rollover, capacity bonuses for restocking/load validation, save schema v3 with content-aware v2→v3 channel backfill, pure channel selectors and pause-menu `ChannelsScreen` with eight-button pause layout, channel unit/content/migration/integration/replay/selector/screen tests, and synchronized docs/QA/AC21. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.
+- **2026-12-31:** Implemented `add-passive-sales-channels`: passive `internet`/`home`/`car` channels and content validation (content `1.3.0`), `passiveSaleTimeCostMinutes` `20`, `UNLOCK_CHANNEL`/`RUN_PASSIVE_SALE` with new passive/upkeep/lock events and no-NPC deterministic formulas, daily upkeep/locking on playing day rollover, capacity bonuses for restocking/load validation, save schema v3 with content-aware v2→v3 channel backfill, pure channel selectors and pause-menu `ChannelsScreen` with eight-button pause layout (later expanded to nine by `add-heat-justice-mechanics`), channel unit/content/migration/integration/replay/selector/screen tests, and synchronized docs/QA/AC21. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped as documented.
+- **2026-12-31:** Implemented `add-heat-justice-mechanics` on branch pending review/archive: content `1.4.0` with validated `heatDecayMinutesPerPoint` `60`, `proactiveBribe` (`30`/`0.6`/`25`/`20`/`minHeat 1`), and `jail` (`sentenceDays 1`/`bailCost 100`/`bailTimeCostMinutes 10`/`25%`/`50%`/`heatAfterBooking 25`); deterministic absolute-clock passive decay after upkeep (`HeatDecayed`/`HeatChanged`, no RNG/time, non-playing/jail guards); `BRIBE_POLICE` with one RNG draw/+5 min/stats and proactive success/failure events; non-terminal `jailed` booking with floor-percent money/candy confiscation, heat clamp, and ordered events for failed `OFFER_BRIBE` and `ACCEPT_ARREST`; `PAY_BAIL`/`SERVE_JAIL_TIME` recovery with day-rollover upkeep/autosave and loaded-state jail invariants; save schema v4 with content-aware `migrateV3ToV4` (legacy `arrested`→booked `jailed`, playing/encounter preserved without `jail`, v1/v2 chained to v4); pure `justice-selectors.ts`, `BribeScreen`/`JailScreen` replacing `ArrestScreen`, nine-button pause layout, UIScene wiring/events/toasts/audio, updated unit/content/migration/integration/replay/selector/screen tests and Playwright E2E (`risk.spec.ts`, `saves.spec.ts`, `justice.spec.ts`), synchronized README/NOTES/AGENTS/architecture/QA/browser-automation docs, and AC22. No new dependencies or Docker changes; host/manual browser QA and Docker-level verification remain skipped/pending because the agent container lacks a browser binary and `docker` CLI.
