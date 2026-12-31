@@ -4,7 +4,7 @@ import type {
   TiledMapContract,
 } from '@core/content/content-schemas';
 import type { DistrictId } from '@core/types/ids';
-import { interactionId, npcId } from '@core/types/ids';
+import { cityObjectId, interactionId, npcId } from '@core/types/ids';
 import { CollisionLayers } from './CollisionLayers';
 import { extractWorldMarkers, type WorldMarkers } from './map-markers';
 import type { InteractionTarget } from './InteractionController';
@@ -105,6 +105,16 @@ export function buildDistrictWorld(
       x: marker.x,
       y: marker.y,
       prompt: `E: Donate to ${charity.name}`,
+    });
+  }
+  for (const marker of markers.cityObjects) {
+    const cityObject = content.getCityObject(cityObjectId(marker.contentId));
+    targets.push({
+      id: cityObject.id,
+      type: 'object',
+      x: marker.x,
+      y: marker.y,
+      prompt: cityObject.prompt,
     });
   }
 

@@ -60,6 +60,39 @@ describe('world map markers', () => {
     ).toEqual([
       { contentId: 'city-charity', x: 208, y: 96, name: 'City Charity' },
     ]);
+    expect(
+      markers.cityObjects.map((marker) => ({
+        contentId: marker.contentId,
+        x: marker.x,
+        y: marker.y,
+        name: content.getCityObject(marker.contentId as never).name,
+      })),
+    ).toEqual([
+      {
+        contentId: 'downtown-plaza-bench',
+        x: 296,
+        y: 232,
+        name: 'Plaza Bench',
+      },
+      {
+        contentId: 'downtown-park-bench',
+        x: 152,
+        y: 376,
+        name: 'Park Bench',
+      },
+      {
+        contentId: 'downtown-plaza-fountain',
+        x: 376,
+        y: 200,
+        name: 'Candy Plaza Fountain',
+      },
+      {
+        contentId: 'downtown-plaza-clock',
+        x: 376,
+        y: 168,
+        name: 'Plaza Clock',
+      },
+    ]);
   });
 
   it('normalizes Tiled class exports when type is absent', () => {
@@ -75,6 +108,12 @@ describe('world map markers', () => {
     ]);
     expect(markers.charities.map((marker) => marker.contentId)).toEqual([
       'city-charity',
+    ]);
+    expect(markers.cityObjects.map((marker) => marker.contentId)).toEqual([
+      'downtown-plaza-bench',
+      'downtown-park-bench',
+      'downtown-plaza-fountain',
+      'downtown-plaza-clock',
     ]);
   });
 

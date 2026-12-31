@@ -2386,6 +2386,70 @@ export const downtownMapContract: TiledMapContract = {
               "value": "city-charity"
             }
           ]
+        },
+        {
+          "id": 5,
+          "name": "downtown-plaza-bench",
+          "type": "object",
+          "x": 296,
+          "y": 232,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-plaza-bench"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "downtown-park-bench",
+          "type": "object",
+          "x": 152,
+          "y": 376,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-park-bench"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "downtown-plaza-fountain",
+          "type": "object",
+          "x": 376,
+          "y": 200,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-plaza-fountain"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "downtown-plaza-clock",
+          "type": "object",
+          "x": 376,
+          "y": 168,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "downtown-plaza-clock"
+            }
+          ]
         }
       ],
       "visible": true
@@ -5624,6 +5688,70 @@ export const uptownMapContract: TiledMapContract = {
               "name": "contentId",
               "type": "string",
               "value": "uptown-charity"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "uptown-garden-bench",
+          "type": "object",
+          "x": 104,
+          "y": 280,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-garden-bench"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "uptown-pond-bench",
+          "type": "object",
+          "x": 712,
+          "y": 264,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-pond-bench"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "uptown-garden-fountain",
+          "type": "object",
+          "x": 136,
+          "y": 232,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-garden-fountain"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "uptown-civic-clock",
+          "type": "object",
+          "x": 424,
+          "y": 440,
+          "width": 0,
+          "height": 0,
+          "properties": [
+            {
+              "name": "contentId",
+              "type": "string",
+              "value": "uptown-civic-clock"
             }
           ]
         }

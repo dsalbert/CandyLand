@@ -16,6 +16,7 @@ interface MapReferenceSets {
   npcIds: ReadonlySet<string>;
   charityIds: ReadonlySet<string>;
   supplierIds: ReadonlySet<string>;
+  cityObjectIds: ReadonlySet<string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,7 +156,8 @@ function validateObjectMarker(
     rawType !== 'spawn' &&
     rawType !== 'npc' &&
     rawType !== 'charity' &&
-    rawType !== 'supplier'
+    rawType !== 'supplier' &&
+    rawType !== 'object'
   ) {
     push(
       path,
@@ -197,6 +199,7 @@ function validateObjectMarker(
   const districtId = safeDistrictId(district);
   const districtNpcIds = safeArray<unknown>(district.npcIds);
   const districtInteractionIds = safeArray<unknown>(district.interactionIds);
+  const districtCityObjectIds = safeArray<unknown>(district.cityObjectIds);
 
   if (rawType === 'spawn') {
     spawnMarkers.push(object);
@@ -228,6 +231,21 @@ function validateObjectMarker(
       push(
         path,
         `Map '${mapKey}' charity marker '${contentId}' is not listed in district '${districtId}'.interactionIds.`,
+      );
+    }
+    return;
+  }
+
+  if (rawType === 'object') {
+    if (!refs.cityObjectIds.has(contentId)) {
+      push(
+        path,
+        `Map '${mapKey}' object marker references unknown city object '${contentId}'.`,
+      );
+    } else if (!districtCityObjectIds.includes(contentId)) {
+      push(
+        path,
+        `Map '${mapKey}' object marker '${contentId}' is not listed in district '${districtId}'.cityObjectIds.`,
       );
     }
     return;
@@ -402,6 +420,7 @@ export function validateDistrictMap(
     npcIds: collectContentIds(rawDataset.npcs),
     charityIds: collectContentIds(rawDataset.charities),
     supplierIds: collectContentIds(rawDataset.suppliers),
+    cityObjectIds: collectContentIds(rawDataset.cityObjects),
   };
   const seenMarkers = new Map<string, number>();
   const spawnMarkers: MapObjectContract[] = [];

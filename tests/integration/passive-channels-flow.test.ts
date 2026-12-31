@@ -126,7 +126,7 @@ describe('passive channel integration flows', () => {
     expect(autosave?.state).toEqual(ordered.state);
     expect(autosave?.schemaVersion).toBe(4);
     expect(autosave?.contentVersion).toBe(content.version);
-    expect(autosave?.contentVersion).toBe('1.4.0');
+    expect(autosave?.contentVersion).toBe('1.5.0');
 
     const saved = await session.save('slot-2');
     expect(saved.envelope.schemaVersion).toBe(4);

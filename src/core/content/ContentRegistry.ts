@@ -2,6 +2,7 @@ import type {
   BalanceConfig,
   CandyDefinition,
   CharityDefinition,
+  CityObjectDefinition,
   ContentDataset,
   DialogueTreeDefinition,
   DistrictDefinition,
@@ -15,6 +16,7 @@ import type {
 } from '@core/content/content-schemas';
 import type {
   ChannelId,
+  CityObjectId,
   DialogueTreeId,
   DistrictId,
   InteractionId,
@@ -46,6 +48,7 @@ export class ContentRegistry {
   private readonly dialogueTreesById: ReadonlyMap<DialogueTreeId, DialogueTreeDefinition>;
   private readonly charitiesById: ReadonlyMap<InteractionId, CharityDefinition>;
   private readonly suppliersById: ReadonlyMap<InteractionId, SupplierDefinition>;
+  private readonly cityObjectsById: ReadonlyMap<CityObjectId, CityObjectDefinition>;
   private readonly collisionByTilemapKey: ReadonlyMap<string, CollisionGrid>;
   private readonly mapsByTilemapKey: ReadonlyMap<string, TiledMapContract>;
 
@@ -63,6 +66,9 @@ export class ContentRegistry {
     );
     this.charitiesById = new Map(dataset.charities.map((charity) => [charity.id, charity]));
     this.suppliersById = new Map(dataset.suppliers.map((supplier) => [supplier.id, supplier]));
+    this.cityObjectsById = new Map(
+      dataset.cityObjects.map((cityObject) => [cityObject.id, cityObject]),
+    );
     this.mapsByTilemapKey = new Map(Object.entries(dataset.maps));
     const collision = new Map<string, CollisionGrid>();
     for (const [key, map] of this.mapsByTilemapKey) {
@@ -136,6 +142,12 @@ export class ContentRegistry {
     return value;
   }
 
+  getCityObject(id: CityObjectId): CityObjectDefinition {
+    const value = this.cityObjectsById.get(id);
+    if (!value) throw new ContentNotFoundError('city object', id);
+    return value;
+  }
+
   hasItem(id: string): boolean {
     return this.itemsById.has(id as ItemId);
   }
@@ -169,6 +181,10 @@ export class ContentRegistry {
     return this.suppliersById.has(id as InteractionId);
   }
 
+  hasCityObject(id: string): boolean {
+    return this.cityObjectsById.has(id as CityObjectId);
+  }
+
   hasInteraction(id: string): boolean {
     return this.charitiesById.has(id as InteractionId) || this.suppliersById.has(id as InteractionId);
   }
@@ -199,6 +215,10 @@ export class ContentRegistry {
 
   listSuppliers(): readonly SupplierDefinition[] {
     return [...this.suppliersById.values()];
+  }
+
+  listCityObjects(): readonly CityObjectDefinition[] {
+    return [...this.cityObjectsById.values()];
   }
 
   listDialogueTrees(): readonly DialogueTreeDefinition[] {

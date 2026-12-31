@@ -1,1 +1,1 @@
-export const CONTENT_VERSION = '1.4.0';
+export const CONTENT_VERSION = '1.5.0';

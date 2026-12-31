@@ -68,6 +68,7 @@ describe('bitmap font asset and canvas layout contract', () => {
       ['charity', { x: 88, y: 24, width: 464, height: 312 }],
       ['pause', { x: 170, y: 34, width: 300, height: 292 }],
       ['channels', { x: 64, y: 12, width: 512, height: 336 }],
+      ['city-object', { x: 88, y: 36, width: 464, height: 288 }],
       ['skills', { x: 80, y: 24, width: 480, height: 312 }],
       ['save-load', { x: 8, y: 8, width: 624, height: 344 }],
       ['police-encounter', { x: 76, y: 34, width: 488, height: 286 }],

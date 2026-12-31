@@ -139,6 +139,10 @@ describe('shipped downtown.tmj map', () => {
       { type: 'npc', contentId: 'mara' },
       { type: 'supplier', contentId: 'candy-wholesaler' },
       { type: 'charity', contentId: 'city-charity' },
+      { type: 'object', contentId: 'downtown-plaza-bench' },
+      { type: 'object', contentId: 'downtown-park-bench' },
+      { type: 'object', contentId: 'downtown-plaza-fountain' },
+      { type: 'object', contentId: 'downtown-plaza-clock' },
     ]);
   });
 
@@ -282,6 +286,10 @@ describe('shipped uptown.tmj map and two-district validation', () => {
       { type: 'npc', contentId: 'jules' },
       { type: 'supplier', contentId: 'uptown-supplier' },
       { type: 'charity', contentId: 'uptown-charity' },
+      { type: 'object', contentId: 'uptown-garden-bench' },
+      { type: 'object', contentId: 'uptown-pond-bench' },
+      { type: 'object', contentId: 'uptown-garden-fountain' },
+      { type: 'object', contentId: 'uptown-civic-clock' },
     ]);
 
     const registry = new ContentRegistry(datasetWithDistrictMap('uptown', map));
@@ -484,10 +492,26 @@ describe('expanded city maps: buildings, landmarks, and connectivity', () => {
       for (const marker of markers) {
         const tileX = Math.floor((marker.x ?? 0) / TILE_SIZE);
         const tileY = Math.floor((marker.y ?? 0) / TILE_SIZE);
-        expect(
-          seen.has(tileY * width + tileX),
-          `${path} marker ${String(marker.name)} is reachable`,
-        ).toBe(true);
+        const markerType = marker.type ?? marker.class;
+        if (markerType === 'object') {
+          const adjacentReachable = (
+            [
+              [tileX + 1, tileY],
+              [tileX - 1, tileY],
+              [tileX, tileY + 1],
+              [tileX, tileY - 1],
+            ] as Array<[number, number]>
+          ).some(([nx, ny]) => seen.has(ny * width + nx));
+          expect(
+            adjacentReachable,
+            `${path} object marker ${String(marker.name)} has a reachable adjacent tile`,
+          ).toBe(true);
+        } else {
+          expect(
+            seen.has(tileY * width + tileX),
+            `${path} marker ${String(marker.name)} is reachable`,
+          ).toBe(true);
+        }
       }
     }
   });

@@ -314,6 +314,38 @@ function buildDowntown() {
     makeMapObject(2, 'mara', 'npc', 112, 96, 'mara'),
     makeMapObject(3, 'candy-wholesaler', 'supplier', 160, 96, 'candy-wholesaler'),
     makeMapObject(4, 'city-charity', 'charity', 208, 96, 'city-charity'),
+    makeMapObject(
+      5,
+      'downtown-plaza-bench',
+      'object',
+      18 * TILE_SIZE + 8,
+      14 * TILE_SIZE + 8,
+      'downtown-plaza-bench',
+    ),
+    makeMapObject(
+      6,
+      'downtown-park-bench',
+      'object',
+      9 * TILE_SIZE + 8,
+      23 * TILE_SIZE + 8,
+      'downtown-park-bench',
+    ),
+    makeMapObject(
+      7,
+      'downtown-plaza-fountain',
+      'object',
+      23 * TILE_SIZE + 8,
+      12 * TILE_SIZE + 8,
+      'downtown-plaza-fountain',
+    ),
+    makeMapObject(
+      8,
+      'downtown-plaza-clock',
+      'object',
+      23 * TILE_SIZE + 8,
+      10 * TILE_SIZE + 8,
+      'downtown-plaza-clock',
+    ),
   ]);
 
   const colBlocks = [
@@ -478,6 +510,38 @@ function buildUptown() {
     makeMapObject(2, 'jules', 'npc', 128, 112, 'jules'),
     makeMapObject(3, 'uptown-supplier', 'supplier', 176, 112, 'uptown-supplier'),
     makeMapObject(4, 'uptown-charity', 'charity', 224, 112, 'uptown-charity'),
+    makeMapObject(
+      5,
+      'uptown-garden-bench',
+      'object',
+      6 * TILE_SIZE + 8,
+      17 * TILE_SIZE + 8,
+      'uptown-garden-bench',
+    ),
+    makeMapObject(
+      6,
+      'uptown-pond-bench',
+      'object',
+      44 * TILE_SIZE + 8,
+      16 * TILE_SIZE + 8,
+      'uptown-pond-bench',
+    ),
+    makeMapObject(
+      7,
+      'uptown-garden-fountain',
+      'object',
+      8 * TILE_SIZE + 8,
+      14 * TILE_SIZE + 8,
+      'uptown-garden-fountain',
+    ),
+    makeMapObject(
+      8,
+      'uptown-civic-clock',
+      'object',
+      26 * TILE_SIZE + 8,
+      27 * TILE_SIZE + 8,
+      'uptown-civic-clock',
+    ),
   ]);
 
   const colBlocks = [

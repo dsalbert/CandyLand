@@ -8,6 +8,7 @@ export type ChannelId = Brand<string, 'ChannelId'>;
 export type InteractionId = Brand<string, 'InteractionId'>;
 export type DialogueNodeId = Brand<string, 'DialogueNodeId'>;
 export type DialogueTreeId = Brand<string, 'DialogueTreeId'>;
+export type CityObjectId = Brand<string, 'CityObjectId'>;
 
 export type SupplierId = InteractionId;
 export type CharityId = InteractionId;
@@ -20,3 +21,4 @@ export const channelId = (value: string): ChannelId => value as ChannelId;
 export const interactionId = (value: string): InteractionId => value as InteractionId;
 export const dialogueNodeId = (value: string): DialogueNodeId => value as DialogueNodeId;
 export const dialogueTreeId = (value: string): DialogueTreeId => value as DialogueTreeId;
+export const cityObjectId = (value: string): CityObjectId => value as CityObjectId;

@@ -9,6 +9,7 @@ export type ModalKind =
   | 'cityMap'
   | 'skills'
   | 'channels'
+  | 'cityObject'
   | 'bribe'
   | 'policeEncounter'
   | 'jail';

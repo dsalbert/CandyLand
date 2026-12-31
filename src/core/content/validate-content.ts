@@ -545,6 +545,8 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
   if (!Array.isArray(dataset.charities)) push('charities', 'charities must be an array.');
   const suppliers = Array.isArray(dataset.suppliers) ? dataset.suppliers : [];
   if (!Array.isArray(dataset.suppliers)) push('suppliers', 'suppliers must be an array.');
+  const cityObjects = Array.isArray(dataset.cityObjects) ? dataset.cityObjects : [];
+  if (!Array.isArray(dataset.cityObjects)) push('cityObjects', 'cityObjects must be an array.');
 
   validateBalance(dataset, push);
 
@@ -731,6 +733,29 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
     checkNumberRange(supplier.maxStock, `${path}.maxStock`, 'Supplier maxStock', 1, undefined, true, push);
   }
 
+  validateUniqueIds(cityObjects, 'cityObjects', 'city object', push);
+  const cityObjectIds = new Set<string>();
+  for (const cityObject of cityObjects) {
+    if (!isRecord(cityObject)) continue;
+    const path = `cityObjects.${String(cityObject.id)}`;
+    checkString(cityObject.id, `${path}.id`, 'City object id', push);
+    checkString(cityObject.name, `${path}.name`, 'City object name', push);
+    checkString(cityObject.prompt, `${path}.prompt`, 'City object prompt', push);
+    checkString(
+      cityObject.description,
+      `${path}.description`,
+      'City object description',
+      push,
+    );
+    if (cityObject.action !== 'inspect' && cityObject.action !== 'rest') {
+      push(
+        `${path}.action`,
+        `City object '${String(cityObject.id)}' action must be 'inspect' or 'rest'.`,
+      );
+    }
+    if (nonEmptyString(cityObject.id)) cityObjectIds.add(cityObject.id);
+  }
+
   const dialogueTreeIds = new Set<string>();
   for (const tree of dialogueTrees) {
     if (!isRecord(tree)) continue;
@@ -791,6 +816,7 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
   validateDialogueTrees(dialogueTrees, channelIds, npcIds, supplierIds, push);
 
   validateUniqueIds(districts, 'districts', 'district', push);
+  const cityObjectDistricts = new Map<string, string>();
   for (const district of districts) {
     if (!isRecord(district)) continue;
     const path = `districts.${String(district.id)}`;
@@ -859,6 +885,35 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
           push(`${path}.interactionIds`, `District '${String(district.id)}' lists duplicate interaction '${interactionId}'.`);
         }
         if (nonEmptyString(interactionId)) seenInteractions.add(interactionId);
+      }
+    }
+    if (!Array.isArray(district.cityObjectIds)) {
+      push(`${path}.cityObjectIds`, 'District cityObjectIds must be an array.');
+    } else {
+      const seenCityObjects = new Set<string>();
+      for (const districtCityObjectId of district.cityObjectIds) {
+        if (!nonEmptyString(districtCityObjectId) || !cityObjectIds.has(districtCityObjectId)) {
+          push(
+            `${path}.cityObjectIds`,
+            `District '${String(district.id)}' references unknown city object '${String(districtCityObjectId)}'.`,
+          );
+        } else if (seenCityObjects.has(districtCityObjectId)) {
+          push(
+            `${path}.cityObjectIds`,
+            `District '${String(district.id)}' lists duplicate city object '${districtCityObjectId}'.`,
+          );
+        } else {
+          const priorDistrict = cityObjectDistricts.get(districtCityObjectId);
+          if (priorDistrict !== undefined && priorDistrict !== String(district.id)) {
+            push(
+              `${path}.cityObjectIds`,
+              `City object '${districtCityObjectId}' is listed in multiple districts ('${priorDistrict}' and '${String(district.id)}').`,
+            );
+          } else {
+            cityObjectDistricts.set(districtCityObjectId, String(district.id));
+          }
+        }
+        if (nonEmptyString(districtCityObjectId)) seenCityObjects.add(districtCityObjectId);
       }
     }
   }

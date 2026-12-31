@@ -7,10 +7,12 @@ import { SaveStorageError } from '@core/save/errors';
 import type { SaveSlotId } from '@core/state/SaveEnvelope';
 import {
   channelId as makeChannelId,
+  cityObjectId as makeCityObjectId,
   interactionId,
   itemId,
   npcId as makeNpcId,
   type ChannelId,
+  type CityObjectId,
   type DistrictId,
   type ItemId,
   type SkillId,
@@ -41,6 +43,7 @@ import { PauseMenuScreen } from '@ui/screens/PauseMenuScreen';
 import { CityMapScreen } from '@ui/screens/CityMapScreen';
 import { SkillsScreen } from '@ui/screens/SkillsScreen';
 import { ChannelsScreen } from '@ui/screens/ChannelsScreen';
+import { CityObjectScreen } from '@ui/screens/CityObjectScreen';
 import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
 import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
 import {
@@ -405,9 +408,37 @@ export class UIScene extends Phaser.Scene {
       case 'charity':
         this.openCharityScreen(interactionId(activation.targetId));
         break;
+      case 'object':
+        this.openCityObjectScreen(makeCityObjectId(activation.targetId));
+        break;
       default:
         break;
     }
+  }
+
+  private openCityObjectScreen(cityObjectId: CityObjectId): void {
+    const screen = new CityObjectScreen(this, {
+      cityObjectId,
+      content: this.content,
+      getState: () => this.store.getState(),
+      onRest: () => this.confirmCityObjectRest(),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('cityObject', `cityObject:${String(cityObjectId)}`, screen);
+  }
+
+  private async confirmCityObjectRest(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'REST_OR_ADVANCE_TIME' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.closeTopModal();
+    this.syncStatusScreens();
+    this.enqueueToast(
+      `Rested for ${this.content.balance.restTimeCostMinutes} minutes.`,
+      'info',
+    );
+    this.audio.playConfirm();
+    return undefined;
   }
 
   private handleDialogueAction(action: DialogueAction): void {

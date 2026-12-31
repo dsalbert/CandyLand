@@ -28,6 +28,13 @@ const TARGETS: InteractionTarget[] = [
     y: 96,
     prompt: 'E: Donate to City Charity',
   },
+  {
+    id: 'downtown-plaza-bench',
+    type: 'object',
+    x: 296,
+    y: 232,
+    prompt: 'E: Sit on Plaza Bench',
+  },
 ];
 
 describe('proximity prompts and interaction activation', () => {
@@ -87,15 +94,23 @@ describe('proximity prompts and interaction activation', () => {
       targetId: 'city-charity',
       targetType: 'charity',
     });
+    controller.update({ x: 296, y: 232 });
+    expect(controller.activateNearest()).toEqual({
+      targetId: 'downtown-plaza-bench',
+      targetType: 'object',
+    });
 
     expect(activations).toEqual([
       { targetId: 'mara', targetType: 'npc' },
       { targetId: 'candy-wholesaler', targetType: 'supplier' },
       { targetId: 'city-charity', targetType: 'charity' },
+      { targetId: 'downtown-plaza-bench', targetType: 'object' },
     ]);
-    expect(beforeActivate).toHaveBeenCalledTimes(3);
-    expect(onActivate).toHaveBeenCalledTimes(3);
+    expect(beforeActivate).toHaveBeenCalledTimes(4);
+    expect(onActivate).toHaveBeenCalledTimes(4);
     expect(ordered).toEqual([
+      'before',
+      'activate',
       'before',
       'activate',
       'before',

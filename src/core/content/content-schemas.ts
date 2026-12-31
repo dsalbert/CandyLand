@@ -1,5 +1,6 @@
 import type {
   ChannelId,
+  CityObjectId,
   DialogueNodeId,
   DialogueTreeId,
   DistrictId,
@@ -78,6 +79,19 @@ export interface DistrictDefinition {
   npcIds: NpcId[];
   /** Charity or supplier IDs; `InteractionId` is unique across both collections combined. */
   interactionIds: InteractionId[];
+  /** Interactive city objects placed in this district. */
+  cityObjectIds: CityObjectId[];
+}
+
+export type CityObjectAction = 'inspect' | 'rest';
+
+export interface CityObjectDefinition {
+  id: CityObjectId;
+  name: string;
+  /** Full interaction prompt, e.g. "E: Sit on Plaza Bench". */
+  prompt: string;
+  description: string;
+  action: CityObjectAction;
 }
 
 export interface NpcDefinition {
@@ -255,6 +269,7 @@ export interface ContentDataset {
   channels: SalesChannelDefinition[];
   charities: CharityDefinition[];
   suppliers: SupplierDefinition[];
+  cityObjects: CityObjectDefinition[];
   /** Map contracts keyed by `DistrictDefinition.tilemapKey`. */
   maps: Record<string, TiledMapContract>;
 }

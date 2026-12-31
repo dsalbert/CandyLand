@@ -10,6 +10,7 @@ export * from './theme/layout';
 export * from './theme/typography';
 export * from './selectors/channel-selectors';
 export * from './selectors/city-map-selectors';
+export * from './selectors/city-object-selectors';
 export * from './selectors/clock-selectors';
 export * from './selectors/dialogue-selectors';
 export * from './selectors/inventory-selectors';

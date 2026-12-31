@@ -84,6 +84,12 @@ describe('district world construction and markers', () => {
     expect(markers.charities.map((marker) => marker.contentId)).toEqual([
       'uptown-charity',
     ]);
+    expect(markers.cityObjects.map((marker) => marker.contentId)).toEqual([
+      'uptown-garden-bench',
+      'uptown-pond-bench',
+      'uptown-garden-fountain',
+      'uptown-civic-clock',
+    ]);
   });
 
   it('builds both districts with content-derived targets, prompts, and collisions', () => {
@@ -98,6 +104,10 @@ describe('district world construction and markers', () => {
       'E: Talk to Mara',
       'E: Restock from Candy Wholesaler',
       'E: Donate to City Charity',
+      'E: Sit on Plaza Bench',
+      'E: Sit on Park Bench',
+      'E: Inspect Candy Plaza Fountain',
+      'E: Inspect Plaza Clock',
     ]);
     expect(downtown.collisions.isWalkable(80, 96)).toBe(true);
     expect(downtown.collisions.isWalkable(24, 24)).toBe(false);
@@ -136,6 +146,10 @@ describe('district world construction and markers', () => {
       { id: npcId('jules'), type: 'npc' },
       { id: interactionId('uptown-supplier'), type: 'supplier' },
       { id: interactionId('uptown-charity'), type: 'charity' },
+      { id: 'uptown-garden-bench', type: 'object' },
+      { id: 'uptown-pond-bench', type: 'object' },
+      { id: 'uptown-garden-fountain', type: 'object' },
+      { id: 'uptown-civic-clock', type: 'object' },
     ]);
     expect(uptown.collisions.isWalkable(96, 112)).toBe(true);
     expect(uptown.collisions.isWalkable(24, 24)).toBe(false);

@@ -3,7 +3,7 @@ import type {
   TiledMapContract,
 } from '@core/content/content-schemas';
 
-export type WorldMarkerKind = 'spawn' | 'npc' | 'charity' | 'supplier';
+export type WorldMarkerKind = 'spawn' | 'npc' | 'charity' | 'supplier' | 'object';
 
 export interface WorldMarker {
   kind: WorldMarkerKind;
@@ -18,6 +18,7 @@ export interface WorldMarkers {
   npcs: WorldMarker[];
   charities: WorldMarker[];
   suppliers: WorldMarker[];
+  cityObjects: WorldMarker[];
 }
 
 function getContentId(object: MapObjectContract): string | undefined {
@@ -39,7 +40,8 @@ function parseMarker(object: MapObjectContract, index: number): WorldMarker {
     kind !== 'spawn' &&
     kind !== 'npc' &&
     kind !== 'charity' &&
-    kind !== 'supplier'
+    kind !== 'supplier' &&
+    kind !== 'object'
   ) {
     throw new Error(
       `Map object ${index} has unsupported marker class/type '${String(kind ?? '')}'.`,
@@ -94,5 +96,6 @@ export function extractWorldMarkers(map: TiledMapContract): WorldMarkers {
     npcs: markers.filter((marker) => marker.kind === 'npc'),
     charities: markers.filter((marker) => marker.kind === 'charity'),
     suppliers: markers.filter((marker) => marker.kind === 'supplier'),
+    cityObjects: markers.filter((marker) => marker.kind === 'object'),
   };
 }

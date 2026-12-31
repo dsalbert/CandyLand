@@ -1,6 +1,7 @@
 import type { CandyDefinition, ContentDataset } from '@core/content/content-schemas';
 import {
   channelId,
+  cityObjectId,
   dialogueNodeId,
   dialogueTreeId,
   districtId,
@@ -128,6 +129,12 @@ export const gameContentDataset: ContentDataset = {
         interactionId('city-charity'),
         interactionId('candy-wholesaler'),
       ],
+      cityObjectIds: [
+        cityObjectId('downtown-plaza-bench'),
+        cityObjectId('downtown-park-bench'),
+        cityObjectId('downtown-plaza-fountain'),
+        cityObjectId('downtown-plaza-clock'),
+      ],
     },
     {
       id: districtId('uptown'),
@@ -143,6 +150,12 @@ export const gameContentDataset: ContentDataset = {
       interactionIds: [
         interactionId('uptown-charity'),
         interactionId('uptown-supplier'),
+      ],
+      cityObjectIds: [
+        cityObjectId('uptown-garden-bench'),
+        cityObjectId('uptown-pond-bench'),
+        cityObjectId('uptown-garden-fountain'),
+        cityObjectId('uptown-civic-clock'),
       ],
     },
   ],
@@ -339,6 +352,72 @@ export const gameContentDataset: ContentDataset = {
       candyId: itemId('salted-caramel'),
       unitCost: 3,
       maxStock: 30,
+    },
+  ],
+  cityObjects: [
+    {
+      id: cityObjectId('downtown-plaza-bench'),
+      name: 'Plaza Bench',
+      prompt: 'E: Sit on Plaza Bench',
+      description:
+        'A wrought-iron bench facing the plaza fountain. Resting here for an hour lets the city pass by and may cool your heat.',
+      action: 'rest',
+    },
+    {
+      id: cityObjectId('downtown-park-bench'),
+      name: 'Park Bench',
+      prompt: 'E: Sit on Park Bench',
+      description:
+        'A quiet bench beside the park pond. A short rest here advances time, may cool your heat, and lets daily upkeep settle.',
+      action: 'rest',
+    },
+    {
+      id: cityObjectId('downtown-plaza-fountain'),
+      name: 'Candy Plaza Fountain',
+      prompt: 'E: Inspect Candy Plaza Fountain',
+      description:
+        'Coins glint beneath the fountain water. A brass plaque reads: "Wish sweetly, spend wisely."',
+      action: 'inspect',
+    },
+    {
+      id: cityObjectId('downtown-plaza-clock'),
+      name: 'Plaza Clock',
+      prompt: 'E: Inspect Plaza Clock',
+      description:
+        'A tall civic clock keeps perfect action-time. Its hands only move when you do something that takes time.',
+      action: 'inspect',
+    },
+    {
+      id: cityObjectId('uptown-garden-bench'),
+      name: 'Garden Bench',
+      prompt: 'E: Sit on Garden Bench',
+      description:
+        'A marble garden bench beside the uptown fountain. Resting here for an hour may cool your heat and settle daily upkeep.',
+      action: 'rest',
+    },
+    {
+      id: cityObjectId('uptown-pond-bench'),
+      name: 'Pond Bench',
+      prompt: 'E: Sit on Pond Bench',
+      description:
+        'A shaded bench overlooking the uptown pond. A quiet hour here advances time and may cool your heat.',
+      action: 'rest',
+    },
+    {
+      id: cityObjectId('uptown-garden-fountain'),
+      name: 'Garden Fountain',
+      prompt: 'E: Inspect Garden Fountain',
+      description:
+        'The uptown garden fountain sparkles in the afternoon light. A small plaque dedicates it to "the sweetest neighborhood."',
+      action: 'inspect',
+    },
+    {
+      id: cityObjectId('uptown-civic-clock'),
+      name: 'Civic Hall Clock',
+      prompt: 'E: Inspect Civic Hall Clock',
+      description:
+        'The civic hall clock looms over the forecourt. A brass notice promises that court is always in session during action-time.',
+      action: 'inspect',
     },
   ],
   maps: {
