@@ -128,6 +128,7 @@ export class MainMenuScene extends Phaser.Scene {
 
   private openLoadOverlay(): void {
     if (this.overlay || this.transitioning) return;
+    this.titleScreen.setPointerEnabled(false);
     this.overlayFocusToken = this.titleScreen.getFocusToken();
     this.overlay = new SaveLoadScreen(this, {
       filePicker: this.context.filePicker,
@@ -169,6 +170,7 @@ export class MainMenuScene extends Phaser.Scene {
     if (!this.overlay) return;
     this.overlay.destroy();
     this.overlay = undefined;
+    this.titleScreen.setPointerEnabled(true);
     this.titleScreen.restoreFocus(this.overlayFocusToken);
     this.overlayFocusToken = undefined;
     void this.refreshSaveInfo();

@@ -49,6 +49,20 @@ export abstract class ScreenBase {
     this.requestCloseCallback = callback;
   }
 
+  /** Enable/disable pointer hit-testing for every interactive object in this screen. */
+  setPointerEnabled(enabled: boolean): void {
+    const visit = (object: Phaser.GameObjects.GameObject): void => {
+      if (object.input) {
+        object.input.enabled = enabled;
+      }
+      const children = (object as Phaser.GameObjects.Container).list;
+      if (Array.isArray(children)) {
+        for (const child of children) visit(child);
+      }
+    };
+    visit(this.root);
+  }
+
   protected requestClose(): void {
     this.requestCloseCallback?.();
   }

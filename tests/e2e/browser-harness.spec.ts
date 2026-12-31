@@ -1,7 +1,6 @@
 import {
   BASE_PATH,
   SEED_SUCCESS,
-  clickCanvas,
   clickPauseButton,
   expect,
   gotoGame,
@@ -200,7 +199,7 @@ test.describe('production build browser harness', () => {
       .toBe(false);
     await waitForUiText(page, 'Sound: On');
 
-    await clickCanvas(page, 320, 108);
+    await clickPauseButton(page, 'resume');
     await waitForUiTextAbsent(page, 'Paused');
     await expect(page.locator('#game-root canvas')).toBeVisible();
   });

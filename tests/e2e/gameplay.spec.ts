@@ -34,6 +34,8 @@ test.describe('gameplay browser flows', () => {
     expect(title.uiText).toContain('New Game');
     expect(title.uiText).toContain('Continue');
     expect(title.uiText).toContain('Load Game');
+    expect(title.uiText).not.toContain('Dev seed:');
+    expect(title.controls.some((control) => control.id === 'title-dev-seed')).toBe(false);
 
     await clickTitleButton(page, 'new-game');
     await waitForWorld(page);

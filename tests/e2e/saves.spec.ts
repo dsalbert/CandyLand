@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  CONTENT_VERSION,
   SEED_SUCCESS,
   clickPauseButton,
   clickSaveLoadButton,
@@ -10,7 +11,6 @@ import {
   gotoGame,
   openPause,
   openSaveLoadFromPause,
-  pressKeys,
   readState,
   readStoredSave,
   sellOneToMara,
@@ -44,7 +44,7 @@ test.describe('browser saves, export/import, and migration', () => {
     await waitForUiText(page, 'Saved to Slot 1.');
     expect(stored.format).toBe('candyland-save');
     expect(stored.schemaVersion).toBe(2);
-    expect(stored.contentVersion).toBe('1.1.0');
+    expect(stored.contentVersion).toBe(CONTENT_VERSION);
     expect(stored.slotId).toBe('slot-1');
     expect(stored.saveId.length).toBeGreaterThan(0);
     expect(stored.state.money).toBe(37);
@@ -106,7 +106,7 @@ test.describe('browser saves, export/import, and migration', () => {
     };
     expect(active.format).toBe('candyland-save');
     expect(active.schemaVersion).toBe(2);
-    expect(active.contentVersion).toBe('1.1.0');
+    expect(active.contentVersion).toBe(CONTENT_VERSION);
     expect(active.slotId).toBe('slot-1');
     expect(active.state.money).toBe(37);
     expect(active.state.seed).toBe(SEED_SUCCESS);
@@ -193,14 +193,12 @@ test.describe('browser saves, export/import, and migration', () => {
     await gotoGame(page, { seed: SEED_SUCCESS });
     await clickTitleButton(page, 'load-game');
     await waitForUiText(page, 'Save / Load');
-    await pressKeys(page, ['ArrowDown', 'ArrowDown']);
-    await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(50);
+    await clickSaveSlotRow(page, 2);
     const fixturePath = resolve(process.cwd(), 'tests/fixtures/saves/v1-downtown.json');
     const legacySource = readFileSync(fixturePath, 'utf8');
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
-      page.keyboard.press('Enter'),
+      clickSaveLoadButton(page, 'import'),
     ]);
     await chooser.setFiles(fixturePath);
     const migrated = await waitForStoredSave(page, 'slot-3');
@@ -240,10 +238,8 @@ test.describe('browser saves, export/import, and migration', () => {
     await waitForUiText(page, 'Continue: Slot 3 - Day 2, $42');
     await clickTitleButton(page, 'load-game');
     await waitForUiText(page, 'Save / Load');
-    await pressKeys(page, ['ArrowDown', 'ArrowDown']);
-    await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(50);
-    await page.keyboard.press('Enter');
+    await clickSaveSlotRow(page, 2);
+    await clickSaveLoadButton(page, 'load');
     await waitForUiTextAbsent(page, 'Save / Load');
     await waitForWorld(page);
     const loaded = await waitForState(

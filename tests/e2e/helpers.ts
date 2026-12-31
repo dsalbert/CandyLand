@@ -1,4 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import { CONTENT_VERSION as APP_CONTENT_VERSION } from '../../src/content/content-version';
+import { getPauseMenuButtonRect } from '../../src/ui/theme/layout';
 
 export { expect };
 
@@ -11,7 +13,7 @@ export const SEED_REJECT = 'lucky';
 export const SEED_BRIBE_SUCCESS = 'e2e-sale-success-bribe-success-5';
 export const SEED_BRIBE_FAIL = 'e2e-sale-success-bribe-fail-13';
 
-export const CONTENT_VERSION = '1.1.0';
+export const CONTENT_VERSION = APP_CONTENT_VERSION;
 export const CURRENT_SCHEMA_VERSION = 2;
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
@@ -345,16 +347,34 @@ export async function seedFixtureFromNewGame(
   return state;
 }
 
+async function waitForAnimationFrames(page: Page, count: number): Promise<void> {
+  await page.evaluate(
+    (frames) =>
+      new Promise<void>((resolve) => {
+        const step = (remaining: number): void => {
+          if (remaining <= 0) {
+            resolve();
+            return;
+          }
+          requestAnimationFrame(() => step(remaining - 1));
+        };
+        step(frames);
+      }),
+    count,
+  );
+}
+
 export async function clickCanvas(page: Page, x: number, y: number): Promise<void> {
   const canvas = page.locator('#game-root canvas');
+  await waitForAnimationFrames(page, 2);
   const box = await canvas.boundingBox();
   if (!box) {
     throw new Error('Game canvas is not visible.');
   }
   const clientX = box.x + (x / GAME_WIDTH) * box.width;
   const clientY = box.y + (y / GAME_HEIGHT) * box.height;
-  await page.waitForTimeout(60);
   await page.mouse.click(clientX, clientY);
+  await waitForAnimationFrames(page, 1);
 }
 
 export async function holdKeyUntil(
@@ -409,19 +429,22 @@ export async function closePause(page: Page): Promise<void> {
   await waitForUiTextAbsent(page, 'Paused');
 }
 
+const PAUSE_BUTTON_INDEX = {
+  resume: 0,
+  'city-map': 1,
+  skills: 2,
+  save: 3,
+  load: 4,
+  mute: 5,
+  title: 6,
+} as const;
+
 export async function clickPauseButton(
   page: Page,
-  button: 'resume' | 'city-map' | 'save' | 'load' | 'mute' | 'title',
+  button: keyof typeof PAUSE_BUTTON_INDEX,
 ): Promise<void> {
-  const yByButton: Record<typeof button, number> = {
-    resume: 108,
-    'city-map': 138,
-    save: 168,
-    load: 198,
-    mute: 228,
-    title: 258,
-  };
-  await clickCanvas(page, 320, yByButton[button]);
+  const rect = getPauseMenuButtonRect(PAUSE_BUTTON_INDEX[button]);
+  await clickCanvas(page, rect.x + rect.width / 2, rect.y + rect.height / 2);
 }
 
 export const SAVE_LOAD_BUTTONS = {
@@ -453,7 +476,7 @@ export async function clickSaveSlotRow(page: Page, index: number): Promise<void>
 
 export async function openSaveLoadFromPause(page: Page): Promise<void> {
   await openPause(page);
-  await clickCanvas(page, 320, 168);
+  await clickPauseButton(page, 'save');
   await waitForUiText(page, 'Save / Load');
 }
 
