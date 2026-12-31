@@ -17,6 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NPM_CONFIG_FUND=false \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright \
+    WORKTREES_DIR=/home/node/worktrees \
     PATH=/workspace/node_modules/.bin:${PATH}
 
 # Keep this list aligned with docker-compose.yml and the project requirements.
@@ -90,6 +91,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
+
+# Persistent host-mounted directory for Git worktrees used by parallel workers.
+# The mountpoint is created in the image with node ownership because the root
+# filesystem is read-only at runtime.
+RUN mkdir -p /home/node/worktrees \
+    && chown node:node /home/node/worktrees
 
 # Fail early if the base image stops providing npm or drops below the Node floor.
 RUN node --version \

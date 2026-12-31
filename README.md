@@ -124,6 +124,7 @@ docker compose up --build
 Notes for container use:
 
 - The container root filesystem is read-only; npm cache/logs write under `/home/node/.cache`, which is a `rw,exec,nosuid` tmpfs so cached tools and downloaded browser binaries can execute.
+- Parallel worker Git worktrees live under `/home/node/worktrees` (`WORKTREES_DIR`), bind-mounted from `${OPENCODE_WORKTREES_DIR:-../worktrees}` on the host so uncommitted worktrees survive container stop/destroy. Do not use `/tmp` or `/tmp/bun-tmp` for worktrees.
 - Inside the container, `dev` and `preview` bind to `0.0.0.0`.
 - Compose publishes `127.0.0.1:5173` and `127.0.0.1:4173` by default. Set `OPENCODE_DEV_BIND=0.0.0.0` to expose them on the host network.
 - The Dockerfile asserts Node.js `>=22.20.0` at image build time.

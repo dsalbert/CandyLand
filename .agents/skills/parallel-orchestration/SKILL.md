@@ -9,7 +9,7 @@ Follow these rules across orchestrator, worker, and reviewer roles to keep conte
 
 ## 1. Orchestrator Rules (Dispatching)
 - **Decompose by disjoint file ownership.** Never assign two parallel workers to the same file or tightly coupled module.
-- **Isolate parallel edits in Git worktrees.** Before spawning multiple editing workers, create one worktree per worker (`git worktree add -b feat/<task> ../wt-<task>`) and pass the exact target directory in the prompt.
+- **Isolate parallel edits in Git worktrees.** Before spawning multiple editing workers, create one worktree per worker under the persistent host-mounted worktree directory (`${WORKTREES_DIR:-/home/node/worktrees}`), for example `git worktree add -b feat/<task> "${WORKTREES_DIR:-/home/node/worktrees}/wt-<task>"`, and pass the exact target directory in the prompt. Never create worktrees under `/tmp` or `/tmp/bun-tmp`; those paths are ephemeral tmpfs mounts that disappear when the container is stopped or destroyed.
 - **Give narrow, self-contained prompts.** Include only:
   1. Target directory/worktree path
   2. Exact files to read or touch
@@ -19,7 +19,7 @@ Follow these rules across orchestrator, worker, and reviewer roles to keep conte
 - **Escalate models only on failure.** Dispatch on the default cheap worker first. If a worker fails verification twice, re-dispatch to a stronger model or narrower subtask.
 
 ## 2. Worker Rules (Execution & Handoff)
-- **Verify workspace first.** Run `pwd` and `git rev-parse --show-toplevel` before editing to confirm you are in the assigned worktree/branch.
+- **Verify workspace first.** Run `pwd` and `git rev-parse --show-toplevel` before editing to confirm you are in the assigned worktree/branch and that its path is under the persistent worktree directory (`${WORKTREES_DIR:-/home/node/worktrees}`), not under `/tmp`.
 - **Keep tool output terse.** Pipe noisy test/build logs to `tail -n 40` or filter for errors so raw logs do not bloat context.
 - **Do not commit unless explicitly asked.** Leave changes unstaged or staged in the assigned worktree so the diff is clean to inspect.
 - **Return a compact handoff report** using the exact template below—never paste full file contents.

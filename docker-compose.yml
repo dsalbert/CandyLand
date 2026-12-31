@@ -23,6 +23,8 @@ services:
       # Playwright browser binaries (Chromium + optional Firefox) live on the
       # executable cache tmpfs; install with `npx playwright install chromium`.
       PLAYWRIGHT_BROWSERS_PATH: /home/node/.cache/ms-playwright
+      # Non-ephemeral directory for Git worktrees created by parallel workers.
+      WORKTREES_DIR: /home/node/worktrees
 
     # Vite dev server (5173) and production preview server (4173).
     # Inside the container Vite/preview must bind 0.0.0.0 (see package.json
@@ -54,6 +56,13 @@ services:
         target: /workspace
         bind:
           create_host_path: false
+      # Persist parallel worker worktrees on the host instead of tmpfs so
+      # uncommitted work survives container stop/destroy.
+      - type: bind
+        source: ${OPENCODE_WORKTREES_DIR:-../worktrees}
+        target: /home/node/worktrees
+        bind:
+          create_host_path: true
       - type: bind
         source: ${OPENCODE_CONFIG_DIR:-../configuration}
         target: /home/node/.config/opencode

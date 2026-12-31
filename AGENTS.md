@@ -34,7 +34,7 @@ Any change that adds, removes, upgrades, or configures the following MUST update
 
 Project JavaScript/TypeScript libraries belong in `package.json` and `package-lock.json`. Do not rely on ad hoc tools installed only in the current shell; if a tool is required for the project, encode it in the Docker image or project dependencies.
 
-The container root filesystem is read-only. npm cache and logs are redirected under `/home/node/.cache`, and the Vite/preview servers must bind to `0.0.0.0` inside the container. Compose publishes ports `5173` and `4173` to loopback on the host by default.
+The container root filesystem is read-only. npm cache and logs are redirected under `/home/node/.cache`, and the Vite/preview servers must bind to `0.0.0.0` inside the container. Compose publishes ports `5173` and `4173` to loopback on the host by default. `/tmp` and `/tmp/bun-tmp` are ephemeral tmpfs mounts; parallel worker Git worktrees must live under the non-ephemeral bind-mounted `/home/node/worktrees` (`WORKTREES_DIR`, host source `${OPENCODE_WORKTREES_DIR:-../worktrees}`).
 
 The toolchain is Node `>=22.20.0`, TypeScript 7.1 (`typescript`), Vite 8.4, Vitest 5.1, Phaser 4.3 (WebGL), and ESLint with `typescript-eslint >=8.78.0`. Because the typescript-eslint 8.x parser still loads the classic TypeScript API, `.npmrc` enables legacy peer resolution, `typescript6` is installed as a parser-only alias in `devDependencies`, and `scripts/eslint-ts6-compat.cjs` maps the parser's `typescript` import to that alias. Keep these pieces together when upgrading the toolchain. All project scripts (`dev`, `build`, `preview`, `test`, `test:watch`, `typecheck`, `typecheck:core`, `lint`, `check:boundaries`) live in `package.json` and are documented in `README.md`.
 
