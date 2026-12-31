@@ -1,0 +1,577 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ContentRegistry,
+  ContentValidationError,
+  channelId,
+  dialogueNodeId,
+  interactionId,
+  itemId,
+  npcId,
+  validateContent,
+  type ContentDataset,
+} from '@core/index';
+import {
+  CONTENT_VERSION,
+  createGameContentRegistry,
+  gameContentDataset,
+} from '@content/index';
+import { cloneDataset } from '../helpers/fixtures';
+
+function issuesOf(dataset: ContentDataset): string[] {
+  return validateContent(dataset).map((issue) => `${issue.path}: ${issue.message}`);
+}
+
+function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
+  const issues = issuesOf(dataset);
+  expect(issues.length, 'expected at least one validation issue').toBeGreaterThan(0);
+  expect(issues.join('\n')).toMatch(pattern);
+}
+
+describe('content dataset and registry', () => {
+  it('validates the shipped dataset and exposes a content version', () => {
+    expect(validateContent(gameContentDataset)).toEqual([]);
+    const registry = createGameContentRegistry();
+    expect(registry.version).toBe(CONTENT_VERSION);
+    expect(registry.version.length).toBeGreaterThan(0);
+    expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
+      basePrice: 7,
+      baseRisk: 1,
+      tags: ['fruity', 'sour'],
+    });
+    expect(registry.getDistrict(registry.listDistricts()[0]!.id).name).toBe('Downtown');
+    expect(registry.getSupplier(interactionId('candy-wholesaler'))).toMatchObject({
+      unitCost: 2,
+      maxStock: 30,
+      candyId: 'sour-strawberry',
+    });
+    expect(registry.getCharity(interactionId('city-charity')).name).toBe('City Charity');
+    expect(registry.getChannel(channelId('street'))).toMatchObject({
+      mode: 'active',
+      unlockedByDefault: true,
+      priceMultiplier: 1,
+      riskMultiplier: 1,
+      successBonus: 0,
+    });
+    const tree = registry.getDialogueTree(registry.getNpc(npcId('mara')).dialogueTreeId);
+    const labels = tree.nodes[tree.startNodeId]!.choices!.map((choice) => choice.label);
+    expect(labels).toEqual(expect.arrayContaining(['Sell candy', 'Talk', 'Leave']));
+    expect(registry.balance).toMatchObject({
+      baseSaleSuccess: 0.65,
+      tagAffinityBonus: 0.05,
+      heatPenaltyPerHeatPoint: 0.002,
+      quantityPenaltyPerUnit: 0,
+      minSuccessChance: 0.1,
+      maxSuccessChance: 0.95,
+      baseTransactionRisk: 1,
+      rejectedSaleRiskMultiplier: 0.5,
+      heatThreshold: 100,
+      maxReputation: 100,
+      maxInventoryPerItem: 30,
+    });
+    expect(registry.balance.bribe).toEqual({ cost: 25, successChance: 0.5, heatReduction: 60 });
+    expect(registry.balance.charity).toEqual({
+      moneyPerHeatPoint: 1,
+      moneyPerReputationPoint: 5,
+      minDonation: 5,
+    });
+    expect(registry.balance.initial).toMatchObject({
+      money: 30,
+      heat: 0,
+      reputation: 0,
+      day: 1,
+      minutes: 480,
+      candyId: 'sour-strawberry',
+      candyQuantity: 10,
+    });
+  });
+
+  it('supports consumable items and rejects the reserved key kind', () => {
+    const withConsumable = cloneDataset();
+    withConsumable.items.push({
+      id: itemId('mint'),
+      kind: 'consumable',
+      name: 'Mint',
+      description: 'A fresh mint.',
+    });
+    expect(validateContent(withConsumable)).toEqual([]);
+
+    const withKey = cloneDataset();
+    withKey.items.push({
+      id: itemId('car-key'),
+      kind: 'key' as never,
+      name: 'Car Key',
+      description: 'Reserved kind.',
+    });
+    expectIssue(withKey, /kind.*candy.*consumable/);
+  });
+
+  it('exposes isWalkable backed by the validated collision grid', () => {
+    const registry = createGameContentRegistry();
+    expect(registry.isWalkable(registry.listDistricts()[0]!.id, 80, 96)).toBe(true);
+    expect(registry.isWalkable(registry.listDistricts()[0]!.id, 24, 24)).toBe(false);
+    expect(registry.isWalkable(registry.listDistricts()[0]!.id, -1, 10)).toBe(false);
+    expect(registry.isWalkable(registry.listDistricts()[0]!.id, 320, 10)).toBe(false);
+    expect(registry.isWalkable('unknown' as never, 80, 96)).toBe(false);
+  });
+
+  it('throws ContentValidationError with readable issues for invalid content', () => {
+    const dataset = cloneDataset();
+    dataset.balance.bribe.heatReduction = 0;
+    expect(() => new ContentRegistry(dataset)).toThrow(ContentValidationError);
+    try {
+      new ContentRegistry(dataset);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ContentValidationError);
+      const validationError = error as ContentValidationError;
+      expect(validationError.issues.length).toBeGreaterThan(0);
+      expect(validationError.message).toMatch(/heatReduction/);
+    }
+  });
+});
+
+describe('content uniqueness and references', () => {
+  it('rejects duplicates within content types', () => {
+    const duplicateItem = cloneDataset();
+    duplicateItem.items.push({ ...duplicateItem.items[0]! });
+    expectIssue(duplicateItem, /Duplicate item id 'sour-strawberry'/);
+
+    const duplicateNpc = cloneDataset();
+    duplicateNpc.npcs.push({ ...duplicateNpc.npcs[0]! });
+    expectIssue(duplicateNpc, /Duplicate NPC id 'mara'/);
+
+    const duplicateDistrict = cloneDataset();
+    duplicateDistrict.districts.push({ ...duplicateDistrict.districts[0]! });
+    expectIssue(duplicateDistrict, /Duplicate district id 'downtown'/);
+
+    const duplicateChannel = cloneDataset();
+    duplicateChannel.channels.push({ ...duplicateChannel.channels[0]! });
+    expectIssue(duplicateChannel, /Duplicate channel id 'street'/);
+  });
+
+  it('rejects a charity/supplier InteractionId collision across the shared namespace', () => {
+    const dataset = cloneDataset();
+    dataset.suppliers[0]!.id = interactionId('city-charity');
+    const issues = issuesOf(dataset);
+    expect(issues.join('\n')).toMatch(/Duplicate InteractionId 'city-charity'/);
+  });
+
+  it('rejects missing NPC, interaction, dialogue tree, candy, and action references', () => {
+    const missingNpc = cloneDataset();
+    missingNpc.districts[0]!.npcIds.push(npcId('missing-npc'));
+    const npcIssues = issuesOf(missingNpc).join('\n');
+    expect(npcIssues).toMatch(/missing-npc/);
+    expect(npcIssues).toMatch(/references unknown NPC/);
+
+    const missingInteraction = cloneDataset();
+    missingInteraction.districts[0]!.interactionIds.push(interactionId('missing-interaction'));
+    expectIssue(missingInteraction, /missing-interaction/);
+
+    const missingTree = cloneDataset();
+    missingTree.dialogueTrees = [];
+    expectIssue(missingTree, /mara-dialogue/);
+
+    const missingCandy = cloneDataset();
+    missingCandy.suppliers[0]!.candyId = itemId('ghost-candy');
+    expectIssue(missingCandy, /ghost-candy/);
+
+    const missingChannel = cloneDataset();
+    const firstChoice = missingChannel.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.choices![0]!;
+    if (firstChoice.action?.type === 'OPEN_STREET_SALE') {
+      firstChoice.action.channelId = channelId('ghost-channel');
+    }
+    expectIssue(missingChannel, /ghost-channel/);
+
+    const missingSupplier = cloneDataset();
+    const tree = missingSupplier.dialogueTrees[0]!;
+    tree.nodes[dialogueNodeId('greeting')]!.choices!.push({
+      id: 'supplier',
+      label: 'Supplier',
+      action: { type: 'OPEN_SUPPLIER', supplierId: interactionId('ghost-supplier') },
+    });
+    expectIssue(missingSupplier, /ghost-supplier/);
+
+    const missingSpeaker = cloneDataset();
+    missingSpeaker.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.speaker = npcId('ghost-speaker');
+    expectIssue(missingSpeaker, /ghost-speaker/);
+  });
+});
+
+describe('dialogue graph validation', () => {
+  it('rejects invalid start nodes, missing next nodes, unreachable nodes, and dead choices', () => {
+    const missingStart = cloneDataset();
+    missingStart.dialogueTrees[0]!.startNodeId = dialogueNodeId('missing-node');
+    expectIssue(missingStart, /missing start node 'missing-node'/);
+
+    const missingNext = cloneDataset();
+    missingNext.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.nextNodeId = dialogueNodeId('missing-next');
+    expectIssue(missingNext, /missing next node 'missing-next'/);
+
+    const missingChoiceNext = cloneDataset();
+    missingChoiceNext.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.choices![1]!.nextNodeId = dialogueNodeId('missing-choice');
+    expectIssue(missingChoiceNext, /missing-choice/);
+
+    const unreachable = cloneDataset();
+    unreachable.dialogueTrees[0]!.nodes[dialogueNodeId('unreachable')] = {
+      id: dialogueNodeId('unreachable'),
+      speaker: 'player',
+      text: 'Nobody can reach me.',
+    };
+    expectIssue(unreachable, /unreachable from start node/);
+
+    const deadChoice = cloneDataset();
+    deadChoice.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.choices!.push({
+      id: 'dead',
+      label: 'Do nothing',
+    });
+    expectIssue(deadChoice, /must have a nextNodeId or action/);
+
+    const badAction = cloneDataset();
+    const greeting = badAction.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!;
+    greeting.action = { type: 'UNKNOWN_ACTION' } as never;
+    expectIssue(badAction, /unknown dialogue action type/);
+
+    const duplicateChoice = cloneDataset();
+    const choices = duplicateChoice.dialogueTrees[0]!.nodes[dialogueNodeId('greeting')]!.choices!;
+    choices.push({ id: choices[0]!.id, label: 'Again', action: { type: 'CLOSE' } });
+    expectIssue(duplicateChoice, /Duplicate dialogue choice id/);
+  });
+});
+
+describe('balance, numeric ranges, and initial state validation', () => {
+  it('rejects invalid bribe and charity configuration', () => {
+    const bribe = cloneDataset();
+    bribe.balance.bribe.heatReduction = 0;
+    expectIssue(bribe, /bribe\.heatReduction/);
+
+    const negativeBribe = cloneDataset();
+    negativeBribe.balance.bribe.heatReduction = -5;
+    expectIssue(negativeBribe, /bribe\.heatReduction/);
+
+    const charityMin = cloneDataset();
+    charityMin.balance.charity.minDonation = 4;
+    expectIssue(charityMin, /minDonation.*>= max\(moneyPerHeatPoint, moneyPerReputationPoint\)/);
+
+    const charityZero = cloneDataset();
+    charityZero.balance.charity.moneyPerReputationPoint = 0;
+    expectIssue(charityZero, /moneyPerReputationPoint/);
+  });
+
+  it('rejects out-of-range balance values and invalid initial state', () => {
+    const baseSuccess = cloneDataset();
+    baseSuccess.balance.baseSaleSuccess = 1.2;
+    expectIssue(baseSuccess, /baseSaleSuccess/);
+
+    const chanceOrder = cloneDataset();
+    chanceOrder.balance.minSuccessChance = 0.8;
+    chanceOrder.balance.maxSuccessChance = 0.2;
+    expectIssue(chanceOrder, /minSuccessChance.*<= maxSuccessChance/);
+
+    const risk = cloneDataset();
+    risk.balance.baseTransactionRisk = 0;
+    expectIssue(risk, /baseTransactionRisk/);
+
+    const nonIntegerRisk = cloneDataset();
+    nonIntegerRisk.balance.baseTransactionRisk = 1.5;
+    expectIssue(nonIntegerRisk, /baseTransactionRisk.*integer/);
+
+    const time = cloneDataset();
+    time.balance.restTimeCostMinutes = 0;
+    expectIssue(time, /restTimeCostMinutes/);
+
+    const cap = cloneDataset();
+    cap.balance.maxInventoryPerItem = 0;
+    expectIssue(cap, /maxInventoryPerItem/);
+
+    const initialStock = cloneDataset();
+    initialStock.balance.initial.candyQuantity = 31;
+    expectIssue(initialStock, /candyQuantity/);
+
+    const initialHeat = cloneDataset();
+    initialHeat.balance.initial.heat = 101;
+    expectIssue(initialHeat, /initial\.heat/);
+
+    const initialCandy = cloneDataset();
+    initialCandy.balance.initial.candyId = itemId('ghost-candy');
+    expectIssue(initialCandy, /ghost-candy/);
+
+    const initialMoney = cloneDataset();
+    initialMoney.balance.initial.money = -1;
+    expectIssue(initialMoney, /initial\.money/);
+  });
+
+  it('rejects invalid item, skill, district, NPC, channel, and supplier values', () => {
+    const itemPrice = cloneDataset();
+    (itemPrice.items[0] as unknown as { basePrice: number }).basePrice = 0;
+    expectIssue(itemPrice, /basePrice/);
+
+    const itemRisk = cloneDataset();
+    (itemRisk.items[0] as unknown as { baseRisk: number }).baseRisk = -1;
+    expectIssue(itemRisk, /baseRisk/);
+
+    const skill = cloneDataset();
+    skill.skills.push({
+      id: 'haggling' as never,
+      name: 'Haggling',
+      maxRank: 0,
+      saleSuccessBonusPerRank: 0.01,
+    });
+    expectIssue(skill, /maxRank/);
+
+    const districtPrice = cloneDataset();
+    districtPrice.districts[0]!.priceMultiplier = 0;
+    expectIssue(districtPrice, /priceMultiplier/);
+
+    const districtSpawn = cloneDataset();
+    districtSpawn.districts[0]!.spawnPoint = { x: 500, y: 96 };
+    expectIssue(districtSpawn, /spawnPoint/);
+
+    const npcTrust = cloneDataset();
+    npcTrust.npcs[0]!.preferences.trustBonus = 1.5;
+    expectIssue(npcTrust, /trustBonus/);
+
+    const channelMode = cloneDataset();
+    (channelMode.channels[0] as { mode: string }).mode = 'idle';
+    expectIssue(channelMode, /mode must be 'active' or 'passive'/);
+
+    const channelSuccess = cloneDataset();
+    channelSuccess.channels[0]!.successBonus = 2;
+    expectIssue(channelSuccess, /successBonus/);
+
+    const unlockItem = cloneDataset();
+    unlockItem.channels[0]!.unlockRequirements = [
+      { type: 'item', itemId: itemId('ghost-item'), quantity: 1 },
+    ];
+    expectIssue(unlockItem, /ghost-item/);
+
+    const supplierCost = cloneDataset();
+    supplierCost.suppliers[0]!.unitCost = 0;
+    expectIssue(supplierCost, /unitCost/);
+  });
+});
+
+describe('map contract validation', () => {
+  it('rejects missing maps, missing/reordered layers, and wrong map metadata', () => {
+    const noMap = cloneDataset();
+    delete noMap.maps.downtown;
+    expectIssue(noMap, /missing map 'downtown'/);
+
+    const missingGround = cloneDataset();
+    missingGround.maps.downtown!.layers = missingGround.maps.downtown!.layers!.filter(
+      (layer) => layer.name !== 'ground',
+    );
+    expectIssue(missingGround, /ground/);
+
+    const reordered = cloneDataset();
+    const layers = reordered.maps.downtown!.layers!;
+    [layers[0], layers[1]] = [layers[1]!, layers[0]!];
+    expectIssue(reordered, /layers must be exactly ground, collision, objects/);
+
+    const infinite = cloneDataset();
+    infinite.maps.downtown!.infinite = true;
+    expectIssue(infinite, /finite/);
+
+    const tileSize = cloneDataset();
+    tileSize.maps.downtown!.tilewidth = 32;
+    expectIssue(tileSize, /tile size/);
+
+    const wrongObjectsType = cloneDataset();
+    wrongObjectsType.maps.downtown!.layers![2]!.type = 'objectlayer';
+    expectIssue(wrongObjectsType, /objectgroup/);
+
+    const collisionDimensions = cloneDataset();
+    collisionDimensions.maps.downtown!.layers![1]!.data!.pop();
+    expectIssue(collisionDimensions, /data length/);
+  });
+
+  it('rejects external tilesets and tileset metadata mismatches', () => {
+    const external = cloneDataset();
+    external.maps.downtown!.tilesets![0]!.source = 'tileset-16.tsx';
+    expectIssue(external, /External tileset source/);
+
+    const wrongName = cloneDataset();
+    wrongName.maps.downtown!.tilesets![0]!.name = 'other';
+    expectIssue(wrongName, /Tileset name/);
+
+    const wrongCount = cloneDataset();
+    wrongCount.maps.downtown!.tilesets![0]!.tilecount = 32;
+    expectIssue(wrongCount, /Tileset tilecount/);
+
+    const wrongColumns = cloneDataset();
+    wrongColumns.maps.downtown!.tilesets![0]!.columns = 4;
+    expectIssue(wrongColumns, /Tileset columns/);
+
+    const missingTileset = cloneDataset();
+    missingTileset.maps.downtown!.tilesets = [];
+    expectIssue(missingTileset, /exactly one embedded tileset/);
+  });
+
+  it('rejects invalid object markers and marker references', () => {
+    const unknownType = cloneDataset();
+    objectsOf(unknownType)[1]!.type = 'enemy';
+    expectIssue(unknownType, /invalid class\/type 'enemy'/);
+
+    const missingContentId = cloneDataset();
+    delete objectsOf(missingContentId)[1]!.properties;
+    expectIssue(missingContentId, /missing a nonempty contentId/);
+
+    const unknownNpc = cloneDataset();
+    setMarkerContentId(unknownNpc, 1, 'ghost-npc');
+    const unknownNpcIssues = issuesOf(unknownNpc).join('\n');
+    expect(unknownNpcIssues).toMatch(/ghost-npc/);
+    expect(unknownNpcIssues).toMatch(/unknown NPC/);
+
+    const unknownCharity = cloneDataset();
+    setMarkerContentId(unknownCharity, 3, 'ghost-charity');
+    expectIssue(unknownCharity, /ghost-charity/);
+
+    const unknownSupplier = cloneDataset();
+    setMarkerContentId(unknownSupplier, 2, 'ghost-supplier');
+    expectIssue(unknownSupplier, /ghost-supplier/);
+
+    const duplicateSpawn = cloneDataset();
+    objectsOf(duplicateSpawn).push({
+      id: 99,
+      name: 'spawn-2',
+      type: 'spawn',
+      x: 80,
+      y: 96,
+      properties: [{ name: 'contentId', type: 'string', value: 'downtown' }],
+    });
+    expectIssue(duplicateSpawn, /exactly one spawn marker/);
+
+    const noSpawn = cloneDataset();
+    noSpawn.maps.downtown!.layers![2]!.objects = objectsOf(noSpawn).filter(
+      (object) => object.type !== 'spawn',
+    );
+    expectIssue(noSpawn, /exactly one spawn marker/);
+
+    const mismatchSpawn = cloneDataset();
+    objectsOf(mismatchSpawn)[0]!.x = 90;
+    expectIssue(mismatchSpawn, /spawn marker position must match/);
+
+    const outside = cloneDataset();
+    objectsOf(outside)[1]!.x = 999;
+    expectIssue(outside, /outside the map bounds/);
+
+    const exactWidthEdge = cloneDataset();
+    objectsOf(exactWidthEdge)[1]!.x = 320;
+    expectIssue(exactWidthEdge, /outside the map bounds/);
+
+    const exactHeightEdge = cloneDataset();
+    objectsOf(exactHeightEdge)[1]!.y = 192;
+    expectIssue(exactHeightEdge, /outside the map bounds/);
+
+    const solidSpawn = cloneDataset();
+    solidSpawn.districts[0]!.spawnPoint = { x: 24, y: 24 };
+    setObjectPosition(objectsOf(solidSpawn), 0, 24, 24);
+    expectIssue(solidSpawn, /spawn point overlaps a solid tile/);
+
+    const bounds = cloneDataset();
+    bounds.districts[0]!.bounds.widthPx = 640;
+    expectIssue(bounds, /bounds must match map/);
+  });
+});
+
+describe('malformed content datasets', () => {
+  it('returns readable issues instead of throwing for missing or non-array collections', () => {
+    const fields = [
+      'items',
+      'skills',
+      'districts',
+      'npcs',
+      'dialogueTrees',
+      'channels',
+      'charities',
+      'suppliers',
+      'maps',
+    ] as const;
+    for (const field of fields) {
+      for (const badValue of [undefined, null, 'not-an-array', 42]) {
+        const dataset = cloneDataset();
+        (dataset as unknown as Record<string, unknown>)[field] = badValue;
+        let issues: ReturnType<typeof validateContent>;
+        expect(() => {
+          issues = validateContent(dataset);
+        }, `${field}=${String(badValue)}`).not.toThrow();
+        expect(issues!.length, `${field}=${String(badValue)}`).toBeGreaterThan(0);
+        expect(() => new ContentRegistry(dataset)).toThrow(ContentValidationError);
+      }
+    }
+  });
+
+  it('survives malformed dialogue entries, map objects, and district nested fields', () => {
+    const dataset = cloneDataset();
+    dataset.dialogueTrees = [
+      null as never,
+      { id: 'broken-tree', startNodeId: null, nodes: null } as never,
+    ];
+    dataset.npcs = [null as never];
+    dataset.charities = [null as never, { id: null } as never];
+    dataset.suppliers = [null as never, { id: null } as never];
+    const district = dataset.districts[0] as unknown as Record<string, unknown>;
+    district.bounds = null;
+    district.spawnPoint = null;
+    district.npcIds = 'not-an-array';
+    district.interactionIds = { bad: true };
+    const map = {
+      orientation: 'orthogonal',
+      infinite: false,
+      renderorder: 'right-down',
+      width: 20,
+      height: 12,
+      tilewidth: 16,
+      tileheight: 16,
+      layers: [
+        {
+          name: 'ground',
+          type: 'tilelayer',
+          width: 20,
+          height: 12,
+          data: Array.from({ length: 240 }, () => 1),
+        },
+        {
+          name: 'collision',
+          type: 'tilelayer',
+          width: 20,
+          height: 12,
+          data: Array.from({ length: 240 }, () => 0),
+        },
+        {
+          name: 'objects',
+          type: 'objectgroup',
+          objects: [null, { type: 'npc', x: 10, y: 10, properties: [null] }],
+        },
+      ],
+      tilesets: 'not-an-array',
+    };
+    dataset.maps.downtown = map as never;
+
+    let issues: ReturnType<typeof validateContent>;
+    expect(() => {
+      issues = validateContent(dataset);
+    }).not.toThrow();
+    expect(issues!.length).toBeGreaterThan(0);
+    const text = issues!.map((issue) => `${issue.path}: ${issue.message}`).join('\n');
+    expect(text).toMatch(/Dialogue node|Dialogue tree|map object|tileset|npcIds/);
+    expect(() => new ContentRegistry(dataset)).toThrow(ContentValidationError);
+  });
+});
+
+function objectsOf(dataset: ContentDataset) {
+  return dataset.maps.downtown!.layers![2]!.objects!;
+}
+
+function setMarkerContentId(dataset: ContentDataset, objectIndex: number, value: string): void {
+  const object = objectsOf(dataset)[objectIndex]!;
+  object.properties = [{ name: 'contentId', type: 'string', value }];
+}
+
+function setObjectPosition(
+  objects: { x: number; y: number }[],
+  index: number,
+  x: number,
+  y: number,
+): void {
+  objects[index]!.x = x;
+  objects[index]!.y = y;
+}

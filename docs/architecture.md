@@ -1,6 +1,6 @@
 # CandyLand Web Architecture Specification
 
-- **Status:** Revised for architecture critique `ARCHITECTURE_CRITICE.md` (Rounds 1–2 complete); implementation split into four OpenSpec changes
+- **Status:** Implemented vertical slice (all four OpenSpec changes: `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`); automated checks pass, host/manual browser QA pending per `docs/qa/vertical-slice-checklist.md`
 - **Date:** 2026-12-31
 - **Product:** CandyLand — a single-player, SNES-style 2D city RPG / sales-and-risk simulation
 - **Primary platform:** Modern desktop browsers
@@ -370,6 +370,8 @@ Path aliases should make boundaries explicit:
 - `@ui/*`
 - `@platform/*`
 
+**Implementation notes (as built):** `src/content/build-content-registry.ts` creates the content registry lazily (no module-eval registry instance); `src/game/startup.ts` wraps `createGameContext` in a catch boundary that returns the readable content-validation description rendered by `src/main.ts` before any Phaser game/session is created. `src/game/scenes/` contains `BootScene`, `PreloadScene`, `MainMenuScene`, `WorldScene`, and `UIScene`. `src/game/input/` contains `InputMap` and `InputPrecedence`/`PostCloseSuppressor`; `src/game/audio/AudioManager.ts` owns gesture-unlocked synthesized audio; `src/game/WorldInputState.ts` shares modal input blocking with the world. `src/ui/` is split into pure modules safe to import in Node tests (theme tokens, controls, `ModalStack`, `DialogueController`, `ToastQueue`, selectors, text helpers, exported from `src/ui/index.ts`) and Phaser-dependent widgets/screens imported directly by the scene layer (`src/ui/widgets/`, `src/ui/screens/`); widgets include the documented set plus a canvas `TextInput` for charity amount entry and the DEV-only seed field. `src/platform/storage/LocalStorageSaveStorage.ts` uses fixed `candyland:save:<slotId>` keys, and `src/platform/browser/` provides clock, ID generator, visibility, file-picker, JSON download, WebGL check, and startup error helpers. No new dependencies, services, ports, volumes, or environment variables were introduced, so `Dockerfile` and `docker-compose.yml` are unchanged.
+
 ---
 
 ## 6. State and content model
@@ -693,14 +695,15 @@ Maps are authored as Tiled JSON (`.tmj`) under `public/assets/maps/` and loaded 
   1. `ground` — tile layer with the visible floor/ground tiles.
   2. `collision` — tile layer of the same dimensions; any non-zero tile GID is solid.
   3. `objects` — object layer with spawn, NPC, charity, and supplier markers.
-- **Object contract:** each object's Tiled class/type is one of `spawn`, `npc`, `charity`, `supplier`, and it has a custom string property `contentId`:
+- **Object contract:** each object's Tiled class/type (exported as `type` or `class`; validation and the runtime marker extractor normalize `type ?? class`, so `type` wins if both are present and conflict) is one of `spawn`, `npc`, `charity`, `supplier`, and it has a custom string property `contentId`:
   - `spawn` → `DistrictId` (one required; its position is the district spawn point and feet anchor)
   - `npc` → `NpcId`
   - `charity` → `InteractionId`
   - `supplier` → `InteractionId`
-- **Embedded tileset only:** `.tmj` must contain an embedded tileset (`tilesets[].source` must be absent; external `.tsx` files are not supported by the loader). Required embedded metadata matches shared constants in `src/game/world/tileset-contract.ts`: `name: "tileset-16"`, `tilewidth: 16`, `tileheight: 16`, `margin: 0`, `spacing: 0`, `tilecount: 64`, `columns: 8` (8×8 tiles, `128×128` px). `tileset-contract.ts` contains only pure constants and MUST have zero Phaser/DOM imports so Node content tests can import it safely.
-- **Placeholder texture coupling:** MVP generates a runtime canvas texture under the exact key `tileset-16` with the dimensions above. Runtime Phaser texture generation lives in the separate `src/game/world/placeholder-textures.ts` module (invoked by `BootScene`), never in `tileset-contract.ts`; `MapLoader` calls `map.addTilesetImage('tileset-16', 'tileset-16')`. A future real tileset PNG replaces the generated texture under the same key/path (`assets/tilesets/tileset-16.png`) without changing map metadata.
-- **Node tests:** tests under `tests/content/` and `tests/helpers/` (outside `src/core/`) read `.tmj` with `node:fs` and validate layers, classes, `contentId` references, tile size, and embedded-tileset metadata. Those tests import only `tileset-contract.ts` and never the Phaser runtime module.
+- **Embedded tileset only:** `.tmj` must contain an embedded tileset (`tilesets[].source` must be absent; external `.tsx` files are not supported by the loader). Required embedded metadata matches shared constants in `src/game/world/tileset-contract.ts`: `name: "tileset-16"`, `tilewidth: 16`, `tileheight: 16`, `margin: 0`, `spacing: 0`, `tilecount: 64`, `columns: 8`, `imagewidth: 128`, `imageheight: 128` (8×8 tiles, `128×128` px). The tileset `image` must be a non-empty relative path; absolute paths (`/...`) and URL schemes (`https:`, `file:`, etc.) are rejected by content validation. `tileset-contract.ts` contains only pure constants and MUST have zero Phaser/DOM imports so Node content tests can import it safely.
+- **Placeholder texture coupling:** MVP generates a runtime canvas texture under the exact key `tileset-16` with the dimensions above. Runtime Phaser texture generation lives in the separate `src/game/world/placeholder-textures.ts` module (invoked by `BootScene`), never in `tileset-contract.ts`; `MapLoader` loads the map from relative URL `assets/maps/downtown.tmj` and calls `map.addTilesetImage('tileset-16', 'tileset-16')`. A future real tileset PNG replaces the generated texture under the same key/path (`assets/tilesets/tileset-16.png`) without changing map metadata.
+- **Node tests:** tests under `tests/content/` and `tests/helpers/` (outside `src/core/`) read `.tmj` with `node:fs` and validate layers, classes, `contentId` references, tile size, and embedded-tileset metadata. Those tests import only `tileset-contract.ts` and never the Phaser runtime module. The shipped `public/assets/maps/downtown.tmj` and runtime map contract in `src/content/dataset.ts` are kept identical for layers/markers/collision and bounds.
+- **Simulation-core hook:** during `add-simulation-core`, the content dataset supplies a pure Tiled-shaped map contract that content validation checks (layers, markers, collision, embedded tileset, references) and `ContentRegistry.isWalkable` reads. `add-world-exploration` authors `public/assets/maps/downtown.tmj` and connects the same contract validation to the `.tmj` file tests.
 
 ### 6.5 Content validation
 
@@ -994,8 +997,8 @@ Systems are small functions/modules rather than one large `GameState` class. The
 
 - **BootScene:** Configure pixel rendering, WebGL checks, and generate any required placeholder textures (including the `tileset-16` texture matching the Tiled contract).
 - **PreloadScene:** Load Tiled maps and bitmap font (`tileset-16` runtime texture via Boot), sprites, and audio using relative asset URLs (`assets/...`, never leading-slash `/assets/...`); show a loading bar.
-- **MainMenuScene:** Title screen with New Game, Continue, Load Game, and a settings placeholder. This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only seed input is shown when `import.meta.env.DEV`).
-- **WorldScene:** Renders the district tilemap, player, NPCs, supplier, charity point, collision, camera, and world-space prompts.
+- **MainMenuScene:** Title screen with New Game, Continue, and Load Game (no settings placeholder in the slice). This provides the first user gesture needed to unlock audio. New Game reads `?seed=<value>` when present (and a dev-only canvas seed input is shown when `import.meta.env.DEV`).
+- **WorldScene:** Renders the district tilemap, player, NPCs, supplier, charity point, collision, and camera, and emits interaction prompt changes (`candyland:prompt-changed`) for the HUD; the prompt is drawn by the HUD, not world-space text.
 - **UIScene:** Runs above `WorldScene` and owns the HUD, dialogue, menus, modals, toasts, and save/load screens.
 
 The UI scene must not duplicate simulation rules. It renders view models and dispatches commands/session operations.
@@ -1007,14 +1010,16 @@ The bootstrap checks for WebGL support before creating the game. With Phaser 4.3
 `GameStore` owns the current `GameState` and exposes:
 
 - `getState()`
+- `hasActiveSession()`
 - `subscribe(listener)` — domain-state listeners
 - `select<T>(selector, listener, equals?)` — selector subscriptions using `Object.is` by default and a shallow-equality helper for view models
 - `dispatch(command)` — pure domain/frame commands
 - `flushPlayerTransform()` — synchronously commits the latest player position/facing into state before reading for save, interaction, pause, or scene shutdown
+- Session delegation: `newGame(seed)`, `continue()`, `save(slotId)`, `load(slotId)`, `deleteSave(slotId)`, `exportSave(slotId)`, `importSave(json, targetSlotId)`, `listSlots()`, `exportActiveSession()`, `recordPlaytime(ms)`, `getPlaytimeMs()`, `canSave()`, and `getLastAutosaveError()`
 
 `PhaserEventBridge` converts core events into Phaser scene events or direct UI callbacks. Scenes and UI components must not mutate `state` directly.
 
-Performance requirement: walking/movement (`SYNC_PLAYER_TRANSFORM`) must not re-render HUD or static panels. Selector subscriptions with equality checks ensure listeners only run when their selected view model changes. `GameSession` invokes `flushPlayerTransform()` before `save`, `INTERACT`, pause entry, and scene shutdown so a save immediately after stopping movement stores the exact final coordinate.
+Performance requirement: walking/movement (`SYNC_PLAYER_TRANSFORM`) must not re-render HUD or static panels. Selector subscriptions with equality checks ensure listeners only run when their selected view model changes. `GameStore`/the session facade invokes `flushPlayerTransform()` synchronously before `save`, interaction activation (`INTERACT`), pause entry, and scene shutdown so a save immediately after stopping movement stores the exact final coordinate. `PhaserEventBridge` forwards core events and interaction activations as `candyland:core-event` / `candyland:core:<EventType>` and `candyland:interaction-activated` scene events; `candyland:prompt-changed` forwards interaction prompt text to the HUD; `candyland:input-blocked-changed` synchronizes modal input blocking.
 
 ### 9.3 Canvas UI toolkit
 
@@ -1026,8 +1031,9 @@ The first version builds a small reusable toolkit instead of creating every menu
 - `ProgressBar` for heat, XP, and health-like meters
 - `QuantitySelector`
 - `ListView` for inventory, save slots, and dialogue choices
-- `Modal` with focus trapping and input blocking on a modal stack
-- `Toast` for transient feedback
+- `Modal` with focus trapping and input blocking on a modal stack (`src/ui/ModalStack.ts` stores previous focus tokens so closing a modal restores focus to the control/screen underneath)
+- `Toast` plus the pure `ToastQueue` presenter for transient feedback
+- `TextInput` canvas field for numeric charity entry and the DEV-only seed override
 - Tabs for future inventory/skills/map categories
 
 The theme centralizes palette colors, bitmap font key/sizes, border thickness, spacing scale, focus outline, and disabled/error/success states.
@@ -1067,9 +1073,9 @@ The theme centralizes palette colors, bitmap font key/sizes, border thickness, s
 
 ### 9.5 Visual presentation
 
-- Use nearest-neighbor texture filtering (`pixelArt: true`) for pixel art.
-- **Logical canvas resolution:** `640×360` (16:9). The world camera uses `2×` zoom, giving a `320×180` logical pixel-art world view; UI renders at native `640×360` logical units. At `1280×720` the canvas scales exactly `2×`, and at `1920×1080` exactly `3×`; other viewports use aspect-preserving fit with letterboxing. All MVP screens are designed to fit within `640×360` without scrolling or clipping and are verified at `1280×720` and `1920×1080`.
-- Bitmap pixel font (`.fnt` + `.png`) for headings, HUD, dialogue, and menu text; consistent 16-bit palette and nine-slice panels.
+- Use nearest-neighbor texture filtering (`pixelArt: true`, `antialias: false`, `roundPixels: true`) for pixel art.
+- **Logical canvas resolution:** `640×360` (16:9). The world camera uses `2×` zoom, giving a `320×180` logical pixel-art world view; UI renders at native `640×360` logical units. Phaser Scale `FIT`/`CENTER_BOTH` fits the canvas into the full-viewport `#game-root`, so at `1280×720` the canvas scales exactly `2×`, and at `1920×1080` exactly `3×`; other viewports use aspect-preserving fit with letterboxing. All MVP screens are laid out to fit within `640×360` without scrolling or clipping (automated layout contract in `tests/ui/font-layout.test.ts`; visual verification at `1280×720`/`1920×1080` is part of the pending host/manual QA pass).
+- Bitmap pixel font (`.fnt` + `.png`) for headings, HUD, dialogue, and menu text; `public/assets/fonts/candyland.fnt` is an XML-format AngelCode descriptor (Phaser 4's bitmap-font loader parses XML) pointing at `candyland.png`, preloaded in `PreloadScene` via relative URLs before any labels are created. Consistent 16-bit palette and pixel-bordered panels (see `src/ui/theme/`).
 - Placeholder shapes/colored rectangles are acceptable until final art is available.
 - Avoid Phaser 4 deprecated Canvas rendering, `GeometryMask`, and `Filter` in the MVP.
 
@@ -1154,6 +1160,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 - Phaser 4.3 uses `Phaser.WEBGL`; bootstrap verifies WebGL and shows an explicit DOM message if unavailable. If Phaser 4 has a blocking compatibility or typing issue, the fallback is the latest stable Phaser 3 release, with this spec updated accordingly.
 - Vite config sets `base: './'` and all asset URLs are relative (`assets/...`, not `/assets/...`) so the build works under nested paths such as `/candyland/` and in itch.io iframes.
 - Node floor is `>= 22.20.0` (`package.json` engines + `.nvmrc`). Dev/preview scripts bind `0.0.0.0` for the Docker environment.
+- Startup content/map validation failures are handled before any Phaser game is constructed; `src/main.ts` renders an accessible DOM error screen with the issue list (`describeStartupError` in `src/platform/browser/startup-errors.ts`) and starts no playable session. WebGL unavailability still shows the separate explicit WebGL fallback.
 
 ### Browser behavior
 
@@ -1228,6 +1235,8 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 ### Manual browser verification
 
+> **Container note (2026-12-31):** this checklist was authored and automated verification (test/typecheck/lint/boundaries/build/OpenSpec validation) was run locally, but a browser binary is not installed in the agent container. Live browser execution of the steps below remains a host-side manual QA pass and is recorded as skipped/pending in `docs/qa/vertical-slice-checklist.md`.
+
 - `npm run dev` starts the game locally (binding `0.0.0.0` in the container).
 - `npm run build` produces a static `dist/` bundle.
 - The production build loads from a nested subpath (for example `/candyland/`) with no 404s.
@@ -1248,7 +1257,7 @@ Fixed slot inventory: `slot-1`, `slot-2`, `slot-3` (manual) and `autosave`.
 
 **Given** the player opens the game and selects New Game,  
 **When** loading completes,  
-**Then** the player appears at the district spawn point, the district map renders, and the HUD shows the starting money (`$30`), heat (`0 / Low`), day/time (`Day 1 08:00`), district name, and starting inventory (`10` candies).
+**Then** the player appears at the district spawn point, the district map renders, the HUD shows the starting money (`$30`), heat (`0 / Low`), day/time (`Day 1 08:00`), and district name, and the inventory screen shows the starting inventory (`10` candies).
 
 ### AC2: Move and collide
 
@@ -1398,6 +1407,8 @@ The original oversized single change was split into four sequential OpenSpec cha
 - `npm run test`, `npm run typecheck`, `npm run lint`, and `npm run check:boundaries` pass.
 - Boundary fixture violations fail as expected.
 
+**Status:** Implemented.
+
 ### Change 2 — `add-simulation-core`
 
 **Deliverables**
@@ -1415,6 +1426,8 @@ The original oversized single change was split into four sequential OpenSpec cha
 - Save/load round-trips; deterministic replay passes strict deep equality.
 - `openspec validate add-simulation-core --strict` passes.
 
+**Status:** Implemented.
+
 ### Change 3 — `add-world-exploration`
 
 **Deliverables**
@@ -1430,6 +1443,8 @@ The original oversized single change was split into four sequential OpenSpec cha
 - Player moves/collides/camera follows/interactions activate for all markers.
 - Transform flush guarantees latest position on save/interact/pause/shutdown boundaries.
 - Map contract tests reject missing layers, external tilesets, and bad `contentId`s.
+
+**Status:** Implemented.
 
 ### Change 4 — `add-canvas-ui-and-saves`
 
@@ -1448,6 +1463,8 @@ The original oversized single change was split into four sequential OpenSpec cha
 - AC1–AC18 pass or have documented exceptions.
 - Production build works under a nested subpath with WebGL fallback and audio gesture behavior.
 - `README.md`, `NOTES.md`, `docs/architecture.md`, and `AGENTS.md` reflect the implemented architecture.
+
+**Status:** Implemented; automated verification passes. Host/manual browser checklist execution is pending because the agent container has no browser binary (recorded in `docs/qa/vertical-slice-checklist.md`).
 
 ---
 
@@ -1493,3 +1510,4 @@ The original oversized single change was split into four sequential OpenSpec cha
 - **2026-12-31:** Applied architecture critique decisions: action-based clock; deterministic mulberry32 PRNG + counters; integer whole-dollar currency; sales formula fixes and explicit field names; supplier restock loop; explicit `OFFER_BRIBE`/`ACCEPT_ARREST` contract with failed bribe keeping money and saves blocked in encounter/arrest; scaled charity formula and bounded reputation; core ports moved to `src/core/ports/`; no `eventLog`/`schemaVersion` in `GameState`; 640×360 UI with 320×180 world camera, bitmap font, file-picker gesture contract; `base: './'`; embedded Tiled contract; WebGL with DOM fallback; minimal audio; 3 manual + 1 autosave slot; content validation fail-fast.
 - **2026-12-31:** Split the oversized `add-vertical-slice` plan into `bootstrap-project`, `add-simulation-core`, `add-world-exploration`, and `add-canvas-ui-and-saves`.
 - **2026-12-31:** Applied architecture critique Round 2 follow-ups: standardized autosave on any valid day-incrementing domain command while playing; corrected charity worked-example math (`$8 + $8` vs `$16`) and strict subadditivity test; clarified storage-unavailable degradation (slot actions require storage; active-session export remains available); split pure tileset constants from Phaser placeholder texture generation; specified exact NPC/flag/stat deltas, `P` and `I`/`Tab` input precedence, `transition` dependencies narrowed to `{ content }`, deterministic Continue tie-breaker and autosave-row actions, combined `InteractionId` uniqueness with deferred `key` item kind, Docker Node version assertion and staged `PreloadScene` assets, and `Math.imul`/`>>> 0` RNG guidance.
+- **2026-12-31:** Implemented the complete vertical slice (`bootstrap-project`, `add-simulation-core`, `add-world-exploration`, `add-canvas-ui-and-saves`): bitmap font + 640×360 UI/modal stack, central input precedence and suppression, title/HUD/dialogue/all screens, localStorage adapter and browser file picker/download, gesture-gated audio, startup content-validation error screen, and automated selector/controller/storage/audio/input tests. No new npm/runtime dependencies or container changes were required. Host/manual browser QA was not executable in the agent container (no browser binary) and remains recorded as pending in the QA checklist.

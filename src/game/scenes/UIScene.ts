@@ -1,0 +1,746 @@
+import Phaser from 'phaser';
+import type { Command } from '@core/commands/Command';
+import type { CommandResult } from '@core/engine/CommandResult';
+import type { GameEvent } from '@core/events/GameEvent';
+import { isPlaytimeActive } from '@core/save/playtime';
+import { SaveStorageError } from '@core/save/errors';
+import type { SaveSlotId } from '@core/state/SaveEnvelope';
+import {
+  channelId as makeChannelId,
+  interactionId,
+  itemId,
+  npcId as makeNpcId,
+} from '@core/types/ids';
+import { downloadJsonFile } from '@platform/browser/download-file';
+import { isBrowserDocumentHidden } from '@platform/browser/visibility';
+import {
+  ACTION_KEY_CODES,
+  PostCloseSuppressor,
+  resolveInputAction,
+  type InputContext,
+  type PrecedenceAction,
+} from '../input/InputPrecedence';
+import { getGameContext, type GameContext } from '../gameContext';
+import { BRIDGE_EVENT_NAMES } from '../PhaserEventBridge';
+import type { InteractionActivation } from '../world/InteractionController';
+import type { WorldScene } from './WorldScene';
+import { ModalStack, type ModalEntry, type ModalKind } from '@ui/ModalStack';
+import { DialogueController } from '@ui/DialogueController';
+import { ToastQueue, type ToastKind } from '@ui/ToastQueue';
+import { selectDefaultSaleCandyId } from '@ui/selectors/sale-selectors';
+import { HudScreen } from '@ui/screens/HudScreen';
+import { DialogueScreen } from '@ui/screens/DialogueScreen';
+import { SaleScreen } from '@ui/screens/SaleScreen';
+import { SupplierScreen } from '@ui/screens/SupplierScreen';
+import { InventoryScreen } from '@ui/screens/InventoryScreen';
+import { CharityScreen } from '@ui/screens/CharityScreen';
+import { PauseMenuScreen } from '@ui/screens/PauseMenuScreen';
+import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
+import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
+import { ArrestScreen } from '@ui/screens/ArrestScreen';
+import { Toast } from '@ui/widgets/Toast';
+import type { DialogueAction } from '@core/content/content-schemas';
+import type { ScreenBase } from '@ui/screens/ScreenBase';
+
+interface UiModalEntry extends ModalEntry {
+  screen: ScreenBase;
+}
+
+export class UIScene extends Phaser.Scene {
+  private context!: GameContext;
+  private store!: GameContext['store'];
+  private content!: GameContext['content'];
+  private inputMap!: GameContext['inputMap'];
+  private worldInput!: GameContext['worldInput'];
+  private audio!: GameContext['audio'];
+  private hud!: HudScreen;
+  private toast!: Toast;
+  private readonly toastQueue = new ToastQueue();
+  private readonly modalStack = new ModalStack<UiModalEntry>();
+  private dialogueController!: DialogueController;
+  private readonly suppressor = new PostCloseSuppressor();
+  private readonly screenCleanup: Array<() => void> = [];
+  private activeTriggerKey: string | undefined;
+  private lastUpdateTime = 0;
+  private lastAutosaveError: unknown;
+  private disposed = false;
+  private leaving = false;
+  private modalSeq = 0;
+
+  constructor() {
+    super({ key: 'UIScene' });
+  }
+
+  create(): void {
+    this.context = getGameContext(this.registry);
+    this.store = this.context.store;
+    this.content = this.context.content;
+    this.inputMap = this.context.inputMap;
+    this.worldInput = this.context.worldInput;
+    this.audio = this.context.audio;
+    this.disposed = false;
+    this.leaving = false;
+    this.dialogueController = new DialogueController(this.content);
+
+    this.hud = new HudScreen(this, this.store, this.content);
+    this.toast = new Toast(this);
+
+    const unsubscribeStore = this.store.onEvent((event) => {
+      this.handleStoreEvent(event);
+    });
+    this.screenCleanup.push(unsubscribeStore);
+
+    const worldEvents = this.scene.get('WorldScene').events;
+    const onInteraction = (activation: InteractionActivation): void => {
+      this.handleInteraction(activation);
+    };
+    const onPrompt = (text: unknown): void => {
+      if (this.disposed) return;
+      this.hud.setPrompt(typeof text === 'string' && text.length > 0 ? text : undefined);
+    };
+    worldEvents.on(BRIDGE_EVENT_NAMES.INTERACTION_ACTIVATED, onInteraction);
+    worldEvents.on(BRIDGE_EVENT_NAMES.PROMPT_CHANGED, onPrompt);
+    this.screenCleanup.push(() => {
+      worldEvents.off(BRIDGE_EVENT_NAMES.INTERACTION_ACTIVATED, onInteraction);
+      worldEvents.off(BRIDGE_EVENT_NAMES.PROMPT_CHANGED, onPrompt);
+    });
+
+    this.events.once('shutdown', () => this.dispose());
+
+    this.lastAutosaveError = this.store.getLastAutosaveError();
+    this.enterSessionWorld();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main loop
+  // ---------------------------------------------------------------------------
+
+  override update(time: number, delta: number): void {
+    if (this.disposed || this.leaving) return;
+    this.lastUpdateTime = time;
+    this.suppressor.prune(time);
+
+    // Visible active playtime accumulates while playing/encounter, not paused,
+    // arrested, on title, or when the tab is hidden.
+    const state = this.store.hasActiveSession() ? this.store.getState() : undefined;
+    if (
+      state &&
+      !isBrowserDocumentHidden() &&
+      !this.modalStack.hasKind('pause') &&
+      isPlaytimeActive(state.status, true) &&
+      Number.isFinite(delta) &&
+      delta > 0
+    ) {
+      this.store.recordPlaytime(Math.min(delta, 1000));
+    }
+
+    this.toast.showToast(this.toastQueue.advance(delta));
+    this.checkAutosaveError();
+    this.processInput(time);
+  }
+
+  private processInput(time: number): void {
+    const input = this.inputMap;
+    for (const code of input.consumeReleasedKeys()) {
+      this.suppressor.handleKeyUp(code);
+    }
+
+    const initialScreen = this.modalStack.top()?.screen;
+    if (initialScreen?.isTextEntryFocused()) {
+      let token = input.consumeTextInput();
+      while (token !== undefined) {
+        initialScreen.handleTextToken(token);
+        token = input.consumeTextInput();
+      }
+    } else {
+      input.discardTextInput();
+    }
+
+    let key = input.consumePressedKey();
+    while (key !== undefined) {
+      if (this.disposed || this.leaving) break;
+      const screen = this.modalStack.top()?.screen;
+      const context = this.currentInputContext();
+      const action = resolveInputAction(key, context);
+      const textEntryFocused = screen?.isTextEntryFocused() ?? false;
+      if (textEntryFocused && action.type === 'activate') {
+        const handled = screen?.handleTextEntryActivation(action.key) ?? false;
+        if (!handled) {
+          key = input.consumePressedKey();
+          continue;
+        }
+        if (this.disposed || this.leaving) break;
+        key = input.consumePressedKey();
+        continue;
+      }
+      this.activeTriggerKey = key;
+      try {
+        this.applyAction(action, screen, time);
+      } finally {
+        this.activeTriggerKey = undefined;
+      }
+      if (this.disposed || this.leaving) break;
+      key = input.consumePressedKey();
+    }
+  }
+
+  private currentInputContext(): InputContext {
+    const topKind = this.modalStack.topKind();
+    if (topKind === 'pause') return 'pause';
+    if (topKind === 'policeEncounter') return 'policeEncounter';
+    if (topKind === 'arrest') return 'arrested';
+    if (topKind) return 'modal';
+    const state = this.store.getState();
+    if (state.status === 'policeEncounter') return 'policeEncounter';
+    if (state.status === 'arrested') return 'arrested';
+    return 'world';
+  }
+
+  private applyAction(
+    action: PrecedenceAction,
+    screen: ScreenBase | undefined,
+    time: number,
+  ): void {
+    switch (action.type) {
+      case 'openPause':
+        this.openPauseScreen();
+        break;
+      case 'toggleInventory':
+        this.openInventoryScreen();
+        break;
+      case 'worldInteract':
+        if (!this.suppressor.isSuppressed(action.key, time)) {
+          const world = this.scene.get('WorldScene') as WorldScene;
+          world.activateNearbyInteraction();
+        }
+        break;
+      case 'closeModal':
+      case 'closePause':
+        if (screen) {
+          screen.handleBack();
+        } else {
+          this.cancelAndCloseTop();
+        }
+        break;
+      case 'activate':
+        screen?.activateFocused();
+        break;
+      case 'moveFocus':
+        screen?.moveFocus(action.direction);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modal stack and session lifecycle
+  // ---------------------------------------------------------------------------
+
+  private updateWorldInputBlocked(): void {
+    const state = this.store.hasActiveSession() ? this.store.getState() : undefined;
+    const blocked =
+      !state ||
+      state.status !== 'playing' ||
+      !this.modalStack.isEmpty();
+    this.worldInput.setBlocked(blocked);
+  }
+
+  private pushModal(kind: ModalKind, id: string, screen: ScreenBase): void {
+    const previousFocus = this.modalStack.top()?.screen.getFocusToken();
+    const wasBlocked = this.worldInput.isBlocked();
+    this.modalStack.push(
+      {
+        id,
+        kind,
+        dismissible: kind !== 'policeEncounter' && kind !== 'arrest',
+        screen,
+      },
+      previousFocus,
+    );
+    if (!wasBlocked) {
+      this.inputMap.clearHeldKeys();
+    }
+    this.updateWorldInputBlocked();
+  }
+
+  private replaceTopModal(
+    kind: ModalKind,
+    id: string,
+    screen: ScreenBase,
+  ): void {
+    const previousFrame = this.modalStack.topFrame();
+    if (!previousFrame) {
+      this.pushModal(kind, id, screen);
+      return;
+    }
+    this.modalStack.replaceTop({
+      id,
+      kind,
+      dismissible: kind !== 'policeEncounter' && kind !== 'arrest',
+      screen,
+    });
+    const oldScreen = previousFrame.entry.screen;
+    if (!oldScreen.isDestroyed()) {
+      oldScreen.destroy();
+    }
+    this.updateWorldInputBlocked();
+  }
+
+  private closeTopModal(triggerKey?: string): void {
+    const popped = this.modalStack.pop();
+    if (!popped) return;
+    const screen = popped.entry.screen;
+    if (!screen.isDestroyed()) screen.destroy();
+    this.inputMap.clearHeldKeys();
+    const nextTop = this.modalStack.top();
+    if (nextTop) {
+      nextTop.screen.restoreFocus(popped.previousFocusToken);
+    }
+    const key = triggerKey ?? this.activeTriggerKey;
+    if (key && ACTION_KEY_CODES.includes(key)) {
+      this.suppressor.suppress(key, this.lastUpdateTime);
+    } else if (!key) {
+      this.suppressor.suppressActionKeys(this.lastUpdateTime);
+    } else {
+      this.suppressor.suppress(key, this.lastUpdateTime);
+    }
+    this.updateWorldInputBlocked();
+  }
+
+  private cancelAndCloseTop(): void {
+    this.audio.playCancel();
+    this.closeTopModal();
+  }
+
+  private clearAllModals(): void {
+    const removed = this.modalStack.clear();
+    for (const frame of removed) {
+      if (!frame.entry.screen.isDestroyed()) {
+        frame.entry.screen.destroy();
+      }
+    }
+    this.dialogueController.reset();
+    this.inputMap.clearHeldKeys();
+  }
+
+  private syncStatusScreens(): void {
+    if (this.disposed || !this.store.hasActiveSession()) return;
+    const state = this.store.getState();
+    const topKind = this.modalStack.topKind();
+    if (state.status === 'policeEncounter') {
+      if (topKind !== 'policeEncounter') {
+        this.clearAllModals();
+        this.openPoliceScreen();
+      }
+    } else if (state.status === 'arrested') {
+      if (topKind !== 'arrest') {
+        this.clearAllModals();
+        this.openArrestScreen();
+      }
+    } else if (
+      topKind === 'policeEncounter' ||
+      topKind === 'arrest'
+    ) {
+      this.closeTopModal();
+    }
+    this.updateWorldInputBlocked();
+  }
+
+  private enterSessionWorld(): void {
+    this.clearAllModals();
+    this.dialogueController.reset();
+    this.hud.setPrompt(undefined);
+    this.lastAutosaveError = this.store.getLastAutosaveError();
+    const world = this.scene.get('WorldScene') as WorldScene;
+    world.syncFromState?.();
+    this.syncStatusScreens();
+    this.updateWorldInputBlocked();
+  }
+
+  private handleSessionEntered(slotId: SaveSlotId): void {
+    void slotId;
+    this.enterSessionWorld();
+  }
+
+  // ---------------------------------------------------------------------------
+  // World interaction and screens
+  // ---------------------------------------------------------------------------
+
+  private handleInteraction(activation: InteractionActivation): void {
+    if (this.disposed) return;
+    const state = this.store.getState();
+    if (state.status !== 'playing' || !this.modalStack.isEmpty()) return;
+    switch (activation.targetType) {
+      case 'npc': {
+        this.dialogueController.reset();
+        if (!this.dialogueController.openNpc(makeNpcId(activation.targetId))) {
+          this.enqueueToast('That NPC has no available dialogue.', 'error');
+          return;
+        }
+        const screen = new DialogueScreen(this, {
+          controller: this.dialogueController,
+          content: this.content,
+          onAction: (action) => this.handleDialogueAction(action),
+          onClose: () => {
+            this.cancelAndCloseTop();
+          },
+        });
+        this.pushModal('dialogue', `dialogue:${activation.targetId}`, screen);
+        break;
+      }
+      case 'supplier':
+        this.openSupplierScreen(interactionId(activation.targetId));
+        break;
+      case 'charity':
+        this.openCharityScreen(interactionId(activation.targetId));
+        break;
+      default:
+        break;
+    }
+  }
+
+  private handleDialogueAction(action: DialogueAction): void {
+    this.dialogueController.reset();
+    if (action.type === 'OPEN_STREET_SALE') {
+      const screen = this.createSaleScreen(action.channelId, action.npcId);
+      this.replaceTopModal('sale', 'sale', screen);
+      return;
+    }
+    if (action.type === 'OPEN_SUPPLIER') {
+      const screen = this.createSupplierScreen(action.supplierId);
+      this.replaceTopModal('supplier', `supplier:${action.supplierId}`, screen);
+      return;
+    }
+    // CLOSE action ends the conversation and restores world input.
+    this.cancelAndCloseTop();
+  }
+
+  private openInventoryScreen(): void {
+    if (this.modalStack.hasKind('pause')) return;
+    if (!this.modalStack.isEmpty()) return;
+    const state = this.store.getState();
+    if (state.status !== 'playing') return;
+    this.store.flushPlayerTransform();
+    const screen = new InventoryScreen(this, {
+      state: this.store.getState(),
+      content: this.content,
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('inventory', 'inventory', screen);
+  }
+
+  private createSaleScreen(
+    channel: ReturnType<typeof makeChannelId>,
+    npc: ReturnType<typeof makeNpcId>,
+  ): SaleScreen {
+    return new SaleScreen(this, {
+      channelId: channel,
+      npcId: npc,
+      content: this.content,
+      getState: () => this.store.getState(),
+      onConfirm: (quantity) => this.confirmSale(channel, npc, quantity),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+  }
+
+  private async confirmSale(
+    channel: ReturnType<typeof makeChannelId>,
+    npc: ReturnType<typeof makeNpcId>,
+    quantity: number,
+  ): Promise<string | undefined> {
+    const candyId = selectDefaultSaleCandyId(this.content);
+    if (!candyId) return 'No candy is available to sell.';
+    const result = await this.dispatchDomain({
+      type: 'SELL_CANDY',
+      candyId,
+      channelId: channel,
+      npcId: npc,
+      quantity,
+    });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.closeTopModal();
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private createSupplierScreen(
+    supplierId: ReturnType<typeof interactionId>,
+  ): SupplierScreen {
+    return new SupplierScreen(this, {
+      supplierId,
+      content: this.content,
+      getState: () => this.store.getState(),
+      onConfirm: (quantity) => this.confirmSupplier(supplierId, quantity),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+  }
+
+  private openSupplierScreen(supplierId: ReturnType<typeof interactionId>): void {
+    const screen = this.createSupplierScreen(supplierId);
+    this.pushModal('supplier', `supplier:${supplierId}`, screen);
+  }
+
+  private async confirmSupplier(
+    supplierId: ReturnType<typeof interactionId>,
+    quantity: number,
+  ): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'BUY_CANDY_STOCK',
+      supplierId,
+      quantity,
+    });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.closeTopModal();
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private openCharityScreen(charityId: ReturnType<typeof interactionId>): void {
+    const screen = new CharityScreen(this, {
+      charityId,
+      content: this.content,
+      getState: () => this.store.getState(),
+      onConfirm: (amount) => this.confirmCharity(charityId, amount),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('charity', `charity:${charityId}`, screen);
+  }
+
+  private async confirmCharity(
+    charityId: ReturnType<typeof interactionId>,
+    amount: number,
+  ): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'DONATE_CHARITY',
+      charityId,
+      amount,
+    });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.closeTopModal();
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private openPauseScreen(): void {
+    if (this.modalStack.hasKind('pause')) return;
+    if (!this.modalStack.isEmpty()) return;
+    const state = this.store.getState();
+    if (state.status !== 'playing') return;
+    this.store.enterPause();
+    const screen = new PauseMenuScreen(this, {
+      canSave: this.store.canSave(),
+      muted: this.audio.isMuted(),
+      onResume: () => this.cancelAndCloseTop(),
+      onSaveGame: () => this.openSaveLoadScreen(true),
+      onLoadGame: () => this.openSaveLoadScreen(true),
+      onToggleMute: () => this.audio.toggleMute(),
+      onReturnToTitle: () => this.returnToTitle(),
+    });
+    this.pushModal('pause', 'pause', screen);
+  }
+
+  private openSaveLoadScreen(allowSave: boolean): void {
+    this.modalSeq += 1;
+    const screen = new SaveLoadScreen(this, {
+      filePicker: this.context.filePicker,
+      downloadJson: (filename, json) => downloadJsonFile(filename, json),
+      listSlots: () => this.store.listSlots(),
+      saveSlot: (slotId) => this.store.save(slotId),
+      loadSlot: (slotId) => this.store.load(slotId),
+      deleteSlot: (slotId) => this.store.deleteSave(slotId),
+      exportSlot: (slotId) => this.store.exportSave(slotId),
+      importSlot: (json, slotId) => this.store.importSave(json, slotId),
+      exportActiveSession: () => this.store.exportActiveSession(),
+      canSave: () => this.store.canSave(),
+      hasActiveSession: () => this.store.hasActiveSession(),
+      allowSave,
+      onClose: () => this.cancelAndCloseTop(),
+      onLoaded: (slotId) => this.handleSessionEntered(slotId),
+      onContinueLatest: async () => {
+        const result = await this.store.continue();
+        if (!result) throw new Error('No valid save found.');
+        this.handleSessionEntered(result.slotId);
+      },
+      discardQueuedKey: (code) => this.inputMap.discardQueuedKey(code),
+    });
+    this.pushModal('saveLoad', `saveLoad:${this.modalSeq}`, screen);
+  }
+
+  private openPoliceScreen(): void {
+    const screen = new PoliceEncounterScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onBribe: () => this.confirmBribe(),
+      onAcceptArrest: () => this.confirmAcceptArrest(),
+    });
+    this.pushModal('policeEncounter', 'police', screen);
+  }
+
+  private async confirmBribe(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'OFFER_BRIBE' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private async confirmAcceptArrest(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'ACCEPT_ARREST' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private openArrestScreen(): void {
+    const screen = new ArrestScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onLoadGame: () => this.openSaveLoadScreen(false),
+      onNewGame: () => {
+        this.store.newGame(this.context.defaultSeed);
+        this.audio.playConfirm();
+        this.enterSessionWorld();
+      },
+    });
+    this.pushModal('arrest', 'arrest', screen);
+  }
+
+  private returnToTitle(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.audio.playCancel();
+    this.clearAllModals();
+    this.context.worldInput.setBlocked(true);
+    this.scene.stop('WorldScene');
+    this.scene.start('MainMenuScene');
+  }
+
+  private async dispatchDomain(command: Command): Promise<CommandResult> {
+    const result = await this.store.dispatch(command);
+    if (result.error) {
+      this.audio.playError();
+    }
+    this.checkAutosaveError();
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Events, toasts, audio
+  // ---------------------------------------------------------------------------
+
+  private enqueueToast(text: string, kind: ToastKind): void {
+    this.toastQueue.enqueue(text, kind);
+  }
+
+  private candyName(candyId: string): string {
+    return this.content.hasItem(candyId)
+      ? this.content.getItem(itemId(candyId)).name
+      : candyId;
+  }
+
+  private handleStoreEvent(event: GameEvent): void {
+    if (this.disposed) return;
+    switch (event.type) {
+      case 'GameLoaded':
+        this.enqueueToast('Game loaded.', 'success');
+        this.audio.playConfirm();
+        break;
+      case 'GameSaved':
+        this.enqueueToast('Game saved.', 'success');
+        this.audio.playConfirm();
+        break;
+      case 'SaleCompleted':
+        this.enqueueToast(
+          `Sold ${event.quantity} ${this.candyName(event.candyId)} for $${event.totalProceeds}. Heat +${event.riskAdded}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'SaleRejected':
+        this.enqueueToast(
+          `Sale rejected. Heat +${event.riskAdded}; time advanced.`,
+          'error',
+        );
+        this.audio.playError();
+        break;
+      case 'StockPurchased':
+        this.enqueueToast(
+          `Bought ${event.quantity} ${this.candyName(event.candyId)} for $${event.totalCost}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'CharityDonated':
+        this.enqueueToast(
+          `Donated $${event.amount}: heat -${event.heatReduced}, reputation +${event.reputationGained}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'BribeAccepted':
+        this.enqueueToast(
+          `Bribe accepted: paid $${event.cost}, heat -${event.heatReduction}.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'BribeRejected':
+        this.enqueueToast('Bribe rejected.', 'error');
+        this.audio.playError();
+        break;
+      case 'PlayerArrested':
+        this.enqueueToast(event.message || 'You were arrested.', 'error');
+        this.audio.playError();
+        break;
+      case 'PoliceEncounterStarted':
+        this.enqueueToast('Police encounter! Heat is at the limit.', 'error');
+        this.audio.playError();
+        break;
+      case 'NotificationRaised':
+        if (event.code !== 'SALE_REJECTED') {
+          this.enqueueToast(event.message, 'info');
+        }
+        break;
+      case 'ChannelUnlocked':
+        this.enqueueToast('New sales channel unlocked.', 'info');
+        break;
+      default:
+        break;
+    }
+  }
+
+  private checkAutosaveError(): void {
+    const error = this.store.getLastAutosaveError();
+    if (error && error !== this.lastAutosaveError) {
+      this.lastAutosaveError = error;
+      const message =
+        error instanceof SaveStorageError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      this.enqueueToast(`Autosave failed: ${message}`, 'error');
+      this.audio.playError();
+    } else if (!error) {
+      this.lastAutosaveError = undefined;
+    }
+  }
+
+  private dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const cleanup of this.screenCleanup) cleanup();
+    this.screenCleanup.length = 0;
+    this.clearAllModals();
+    this.dialogueController?.reset();
+    this.hud?.destroy();
+    this.toast?.destroy(true);
+    this.toastQueue.clear();
+    this.suppressor.clear();
+  }
+}

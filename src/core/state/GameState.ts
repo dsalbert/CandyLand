@@ -1,0 +1,110 @@
+import type { ChannelId, DistrictId, ItemId, NpcId, SkillId } from '@core/types/ids';
+import type { Facing, GameClock, GameStatus, RngState } from '@core/types/common';
+
+export interface PlayerStats {
+  charisma: number;
+  streetwise: number;
+  haggling: number;
+}
+
+export interface PlayerState {
+  districtId: DistrictId;
+  /** World pixels in map coordinates; anchor is bottom-center (feet). */
+  x: number;
+  y: number;
+  facing: Facing;
+  level: number;
+  xp: number;
+  skillPoints: number;
+  stats: PlayerStats;
+  skills: Partial<Record<SkillId, number>>;
+}
+
+export interface DistrictRuntimeState {
+  visited: boolean;
+}
+
+export interface NpcRuntimeState {
+  relationship: number;
+  interactions: number;
+}
+
+export interface ChannelRuntimeState {
+  unlocked: boolean;
+  salesCompleted: number;
+}
+
+export interface PoliceState {
+  encounterId?: string;
+  nextEncounterSeq: number;
+}
+
+export interface GameFlags {
+  firstSaleCompleted: boolean;
+  metSupplier: boolean;
+}
+
+export interface GameStats {
+  salesCompleted: number;
+  salesRejected: number;
+  totalEarned: number;
+  totalDonated: number;
+  bribesAttempted: number;
+}
+
+export interface GameState {
+  gameId: string;
+  seed: string;
+  rng: RngState;
+  status: GameStatus;
+
+  clock: GameClock;
+
+  player: PlayerState;
+  money: number;
+  heat: number;
+  reputation: number;
+
+  inventory: Partial<Record<ItemId, number>>;
+
+  districts: Record<DistrictId, DistrictRuntimeState>;
+  npcs: Record<NpcId, NpcRuntimeState>;
+  channels: Record<ChannelId, ChannelRuntimeState>;
+
+  police: PoliceState;
+  flags: GameFlags;
+  stats: GameStats;
+}
+
+export function cloneGameState(state: GameState): GameState {
+  const districts: Record<DistrictId, DistrictRuntimeState> = {};
+  for (const [id, value] of Object.entries(state.districts)) {
+    districts[id as DistrictId] = { ...value };
+  }
+  const npcs: Record<NpcId, NpcRuntimeState> = {};
+  for (const [id, value] of Object.entries(state.npcs)) {
+    npcs[id as NpcId] = { ...value };
+  }
+  const channels: Record<ChannelId, ChannelRuntimeState> = {};
+  for (const [id, value] of Object.entries(state.channels)) {
+    channels[id as ChannelId] = { ...value };
+  }
+
+  return {
+    ...state,
+    rng: { ...state.rng },
+    clock: { ...state.clock },
+    player: {
+      ...state.player,
+      stats: { ...state.player.stats },
+      skills: { ...state.player.skills },
+    },
+    inventory: { ...state.inventory },
+    districts,
+    npcs,
+    channels,
+    police: { ...state.police },
+    flags: { ...state.flags },
+    stats: { ...state.stats },
+  };
+}

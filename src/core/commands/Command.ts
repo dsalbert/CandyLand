@@ -1,0 +1,85 @@
+import type { ChannelId, InteractionId, ItemId, NpcId } from '@core/types/ids';
+import type { Facing } from '@core/types/common';
+
+export interface SellCandyCommand {
+  type: 'SELL_CANDY';
+  candyId: ItemId;
+  channelId: ChannelId;
+  npcId: NpcId;
+  quantity: number;
+}
+
+export interface BuyCandyStockCommand {
+  type: 'BUY_CANDY_STOCK';
+  supplierId: InteractionId;
+  quantity: number;
+}
+
+export interface DonateCharityCommand {
+  type: 'DONATE_CHARITY';
+  charityId: InteractionId;
+  amount: number;
+}
+
+export interface OfferBribeCommand {
+  type: 'OFFER_BRIBE';
+}
+
+export interface AcceptArrestCommand {
+  type: 'ACCEPT_ARREST';
+}
+
+export interface RestOrAdvanceTimeCommand {
+  type: 'REST_OR_ADVANCE_TIME';
+}
+
+export interface SyncPlayerTransformCommand {
+  type: 'SYNC_PLAYER_TRANSFORM';
+  x: number;
+  y: number;
+  facing: Facing;
+}
+
+export interface SetPlayerFacingCommand {
+  type: 'SET_PLAYER_FACING';
+  facing: Facing;
+}
+
+export type DomainCommand =
+  | SellCandyCommand
+  | BuyCandyStockCommand
+  | DonateCharityCommand
+  | OfferBribeCommand
+  | AcceptArrestCommand
+  | RestOrAdvanceTimeCommand;
+
+export type FrameSyncCommand = SyncPlayerTransformCommand | SetPlayerFacingCommand;
+
+export type Command = DomainCommand | FrameSyncCommand;
+
+export type CommandType = Command['type'];
+
+export type TimeCostCommandType =
+  | 'SELL_CANDY'
+  | 'BUY_CANDY_STOCK'
+  | 'DONATE_CHARITY'
+  | 'OFFER_BRIBE'
+  | 'REST_OR_ADVANCE_TIME';
+
+export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
+  'SELL_CANDY',
+  'BUY_CANDY_STOCK',
+  'DONATE_CHARITY',
+  'OFFER_BRIBE',
+  'ACCEPT_ARREST',
+  'REST_OR_ADVANCE_TIME',
+];
+
+export const FRAME_SYNC_COMMAND_TYPES: readonly FrameSyncCommand['type'][] = [
+  'SYNC_PLAYER_TRANSFORM',
+  'SET_PLAYER_FACING',
+];
+
+export function isDomainCommand(command: Command): command is DomainCommand {
+  return command.type !== 'SYNC_PLAYER_TRANSFORM' && command.type !== 'SET_PLAYER_FACING';
+}

@@ -1,0 +1,3 @@
+import '@game/index';
+
+export {};

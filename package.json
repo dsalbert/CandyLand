@@ -2,11 +2,35 @@
   "name": "candyland",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "description": "CandyLand — a browser-playable 16-bit style city sales and risk RPG.",
   "engines": {
     "node": ">=22.20.0"
   },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:core": "tsc -p tsconfig.core.json --noEmit",
+    "lint": "node --require ./scripts/eslint-ts6-compat.cjs ./node_modules/eslint/bin/eslint.js . --ignore-pattern \"tests/fixtures/boundary-violations/**\"",
+    "check:boundaries": "node scripts/check-boundaries.mjs"
+  },
+  "dependencies": {
+    "phaser": "~4.3.0"
+  },
   "devDependencies": {
-    "@fission-ai/openspec": "^2.5.0"
+    "@eslint/js": "^10.0.1",
+    "@fission-ai/openspec": "^2.5.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "~7.1.2",
+    "typescript-eslint": "^8.78.0",
+    "typescript6": "npm:typescript@~6.0.3",
+    "vite": "~8.4.6",
+    "vitest": "~5.1.2"
   }
 }
