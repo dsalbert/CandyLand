@@ -1,5 +1,6 @@
 export * from './storage/InMemorySaveStorage';
 export * from './storage/LocalStorageSaveStorage';
+export * from './storage/IndexedDbSaveStorage';
 export * from './browser/browser-clock';
 export * from './browser/id-generator';
 export * from './browser/file-events';
