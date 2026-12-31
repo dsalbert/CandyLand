@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  formatSkillBonusPercent,
   resolveSkillSelectionIndex,
   selectInitialSkillIndex,
   selectSkillsInlineMessage,
@@ -49,6 +50,9 @@ describe('SkillsScreen state helpers', () => {
     const empty: SkillsView = { ...view, skills: [] };
     expect(resolveSkillSelectionIndex(empty, { currentIndex: 0 })).toBe(-1);
     expect(selectSkillsInlineMessage(undefined)).toBeUndefined();
+    expect(formatSkillBonusPercent(0.03)).toBe(3);
+    expect(formatSkillBonusPercent(0.002)).toBe(0.2);
+    expect(formatSkillBonusPercent(0.025)).toBe(2.5);
   });
 
   it('shows blocked-row reasons on refresh and preserves submit errors', () => {

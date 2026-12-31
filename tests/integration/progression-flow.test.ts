@@ -250,9 +250,14 @@ describe('progression integration flows', () => {
     const excessiveRank = mutateState(base, (draft) => {
       draft.player.skills[coldReader] = 4;
     });
+    const overflowingXp = mutateState(base, (draft) => {
+      draft.player.level = 1;
+      draft.player.xp = 100;
+    });
     const cases: Array<{ state: GameState; pattern: RegExp }> = [
       { state: unknownSkill, pattern: /unknown skill 'ghost-skill'/ },
       { state: excessiveRank, pattern: /player\.skills\.cold-reader.*0\.\.3/ },
+      { state: overflowingXp, pattern: /player\.xp must be less than 100 for level 1/ },
     ];
     for (const testCase of cases) {
       const storage = new InMemorySaveStorage();

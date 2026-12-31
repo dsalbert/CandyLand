@@ -27,7 +27,7 @@ export interface SkillsView {
 }
 
 export function formatSkillBonusPercent(bonus: number): number {
-  return Math.round(bonus * 100);
+  return Number((bonus * 100).toFixed(2));
 }
 
 export function selectSkillRow(

@@ -76,7 +76,7 @@ A successful `SELL_CANDY` SHALL award fixed integer `xpPerSuccessfulSale` with n
 
 - **GIVEN** a character with a known XP, level, skill points, and RNG state
 - **WHEN** a sale is rejected by the roll or fails validation
-- **THEN** XP, level, skill points, and RNG remain unchanged and no `XpGained` or `LevelUp` event is emitted
+- **THEN** XP, level, and skill points remain unchanged, no `XpGained` or `LevelUp` event is emitted, no additional RNG draw is consumed for XP, and invalid sales leave RNG unchanged
 
 ### Requirement: Learn skills deterministically
 

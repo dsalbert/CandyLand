@@ -30,5 +30,4 @@
 
 ## Workflow follow-up
 
-- Leave this change active for orchestrator review; do not archive.
-- After review/acceptance, archive the change to merge the delta specs into main specs.
+- Reviewed, specs synced into main specs, and archived as `openspec/changes/archive/2026-12-31-add-progression-and-skills/`.
