@@ -35,6 +35,7 @@ export * from '@core/systems/passive-sales-system';
 export * from '@core/systems/restock-system';
 export * from '@core/systems/charity-system';
 export * from '@core/systems/police-system';
+export * from '@core/systems/justice-system';
 export * from '@core/systems/travel-system';
 export * from '@core/save/errors';
 export * from '@core/save/SaveSlotMetadata';

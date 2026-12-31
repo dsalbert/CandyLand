@@ -16,7 +16,7 @@ export interface SaveEnvelope {
 }
 
 export const SAVE_FORMAT = 'candyland-save' as const;
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export const SAVE_SLOT_IDS: readonly SaveSlotId[] = [
   'slot-1',

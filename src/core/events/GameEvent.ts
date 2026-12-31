@@ -109,6 +109,49 @@ export interface PlayerArrestedEvent {
   message: string;
 }
 
+export interface HeatDecayedEvent {
+  type: 'HeatDecayed';
+  amount: number;
+  heat: number;
+}
+
+export interface ProactiveBribeAcceptedEvent {
+  type: 'ProactiveBribeAccepted';
+  cost: number;
+  heatReduction: number;
+  heat: number;
+  money: number;
+}
+
+export interface ProactiveBribeRejectedEvent {
+  type: 'ProactiveBribeRejected';
+  message: string;
+  heatIncrease: number;
+  heat: number;
+}
+
+export interface JailBookedEvent {
+  type: 'JailBooked';
+  bailAmount: number;
+  releaseDay: number;
+  moneyConfiscated: number;
+  candyConfiscated: number;
+  heat: number;
+  message: string;
+}
+
+export interface BailPaidEvent {
+  type: 'BailPaid';
+  amount: number;
+  money: number;
+}
+
+export interface JailTimeServedEvent {
+  type: 'JailTimeServed';
+  daysServed: number;
+  releaseDay: number;
+}
+
 export interface CharityDonatedEvent {
   type: 'CharityDonated';
   charityId: InteractionId;
@@ -204,6 +247,12 @@ export type GameEvent =
   | BribeAcceptedEvent
   | BribeRejectedEvent
   | PlayerArrestedEvent
+  | HeatDecayedEvent
+  | ProactiveBribeAcceptedEvent
+  | ProactiveBribeRejectedEvent
+  | JailBookedEvent
+  | BailPaidEvent
+  | JailTimeServedEvent
   | CharityDonatedEvent
   | ChannelUnlockedEvent
   | PassiveSaleCompletedEvent

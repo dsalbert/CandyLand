@@ -144,22 +144,23 @@ describe('session autosave trigger', () => {
     expect(storage.getRaw('slot-1')).toBe(rawManual);
   });
 
-  it('does not autosave when the post-command status is encounter or arrested', async () => {
+  it('does not autosave when the post-command status is encounter or jailed', async () => {
     const content = createTestRegistry();
 
-    const arrestedSetup = createSession();
+    const jailedSetup = createSession();
     const failingEncounter = mutateState(createTestState('lucky', content), (draft) => {
       draft.clock = { day: 1, minutes: 1438 };
       draft.heat = 100;
       draft.status = 'policeEncounter';
       draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
     });
-    await loadStateIntoSession(arrestedSetup.session, arrestedSetup.storage, failingEncounter);
-    const failedBribe = await arrestedSetup.session.dispatch({ type: 'OFFER_BRIBE' });
+    await loadStateIntoSession(jailedSetup.session, jailedSetup.storage, failingEncounter);
+    const failedBribe = await jailedSetup.session.dispatch({ type: 'OFFER_BRIBE' });
     expect(failedBribe.error).toBeUndefined();
-    expect(failedBribe.state.status).toBe('arrested');
+    expect(failedBribe.state.status).toBe('jailed');
     expect(failedBribe.state.clock).toEqual({ day: 2, minutes: 3 });
-    expect(await arrestedSetup.storage.read('autosave')).toBeNull();
+    expect(failedBribe.state.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(await jailedSetup.storage.read('autosave')).toBeNull();
 
     const encounterSetup = createSession();
     const thresholdState = mutateState(createTestState('candyland', content), (draft) => {
@@ -205,10 +206,11 @@ describe('session autosave trigger', () => {
       draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
     });
     expect(shouldAutosave(state, { state: encounterState, events: [] }, { type: 'OFFER_BRIBE' })).toBe(false);
-    const arrestedState = mutateState(dayAdvanced, (draft) => {
-      draft.status = 'arrested';
+    const jailedState = mutateState(dayAdvanced, (draft) => {
+      draft.status = 'jailed';
+      draft.jail = { releaseDay: 3, bailAmount: 100 };
     });
-    expect(shouldAutosave(state, { state: arrestedState, events: [] }, { type: 'ACCEPT_ARREST' })).toBe(false);
+    expect(shouldAutosave(state, { state: jailedState, events: [] }, { type: 'ACCEPT_ARREST' })).toBe(false);
 
     const sessionSetup = createSession();
     sessionSetup.session.newGame('invalid-no-autosave');
@@ -263,7 +265,7 @@ describe('playtime metadata carry-forward', () => {
     expect(() => carryForwardPlaytime(0, Number.NaN)).toThrow();
     expect(isPlaytimeActive('playing', true)).toBe(true);
     expect(isPlaytimeActive('playing', false)).toBe(false);
-    expect(isPlaytimeActive('arrested', true)).toBe(false);
+    expect(isPlaytimeActive('jailed', true)).toBe(false);
   });
 
   it('keeps deterministic state and events identical regardless of playtime accumulation', async () => {

@@ -7,12 +7,12 @@ import type {
   BribeRejectedEvent,
   HeatChangedEvent,
   MoneyChangedEvent,
-  PlayerArrestedEvent,
   PoliceEncounterStartedEvent,
 } from '@core/events/GameEvent';
 import type { GameState } from '@core/state/GameState';
 import { cloneGameState } from '@core/state/GameState';
 import { rollChance } from '@core/rng/seeded-rng';
+import { enterJail } from '@core/systems/justice-system';
 import { clampHeat, getHeatLabel } from '@core/systems/risk-system';
 import { advanceStateClock, getActionTimeCostMinutes } from '@core/systems/time-system';
 
@@ -147,24 +147,19 @@ export function offerBribeHandler(
       ),
     );
   } else {
-    delete next.police.encounterId;
-    next.status = 'arrested';
+    const clockEvent = advanceStateClock(
+      next,
+      getActionTimeCostMinutes('OFFER_BRIBE', balance),
+    );
+    const bookingEvents = enterJail(next, content, {
+      encounterId,
+      message: 'You were arrested.',
+    });
     const rejected: BribeRejectedEvent = {
       type: 'BribeRejected',
       message: 'The officer rejected the bribe.',
     };
-    const arrested: PlayerArrestedEvent = {
-      type: 'PlayerArrested',
-      encounterId,
-      message: 'You were arrested.',
-    };
-    events.push(rejected, arrested);
-    events.push(
-      advanceStateClock(
-        next,
-        getActionTimeCostMinutes('OFFER_BRIBE', balance),
-      ),
-    );
+    events.push(rejected, ...bookingEvents, clockEvent);
   }
   return { state: next, events };
 }
@@ -172,21 +167,17 @@ export function offerBribeHandler(
 export function acceptArrestHandler(
   state: GameState,
   _command: AcceptArrestCommand,
-  _content: ContentRegistry,
+  content: ContentRegistry,
 ): CommandResult {
   void _command;
-  void _content;
   if (state.status !== 'policeEncounter') {
     return commandError(state, 'INVALID_STATUS', 'ACCEPT_ARREST is only valid during a police encounter.');
   }
   const encounterId = state.police.encounterId;
   const next = cloneGameState(state);
-  delete next.police.encounterId;
-  next.status = 'arrested';
-  const event: PlayerArrestedEvent = {
-    type: 'PlayerArrested',
+  const events = enterJail(next, content, {
     ...(encounterId ? { encounterId } : {}),
     message: 'You accepted arrest.',
-  };
-  return { state: next, events: [event] };
+  });
+  return { state: next, events };
 }

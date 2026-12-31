@@ -151,8 +151,9 @@ describe('TRAVEL_TO_DISTRICT', () => {
       draft.heat = 100;
       draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
     });
-    const arrested = mutateState(base, (draft) => {
-      draft.status = 'arrested';
+    const jailed = mutateState(base, (draft) => {
+      draft.status = 'jailed';
+      draft.jail = { releaseDay: 2, bailAmount: 100 };
     });
     const cases: Array<{ state: GameState; command: Command }> = [
       { state: base, command: { type: 'TRAVEL_TO_DISTRICT', districtId: downtown } },
@@ -162,7 +163,7 @@ describe('TRAVEL_TO_DISTRICT', () => {
       },
       { state: base, command: { type: 'TRAVEL_TO_DISTRICT', districtId: '' as never } },
       { state: encounter, command: { type: 'TRAVEL_TO_DISTRICT', districtId: uptown } },
-      { state: arrested, command: { type: 'TRAVEL_TO_DISTRICT', districtId: uptown } },
+      { state: jailed, command: { type: 'TRAVEL_TO_DISTRICT', districtId: uptown } },
     ];
     for (const testCase of cases) {
       const snapshot = JSON.parse(JSON.stringify(testCase.state));
@@ -179,11 +180,13 @@ describe('TRAVEL_TO_DISTRICT', () => {
   it('rejects direct handler calls outside playing status without RNG/time changes', () => {
     const content = createTestRegistry();
     const base = createTestState('travel-direct', content);
-    for (const status of ['policeEncounter', 'arrested'] as const) {
+    for (const status of ['policeEncounter', 'jailed'] as const) {
       const state = mutateState(base, (draft) => {
         draft.status = status;
         if (status === 'policeEncounter') {
           draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
+        } else {
+          draft.jail = { releaseDay: 2, bailAmount: 100 };
         }
       });
       const snapshot = JSON.parse(JSON.stringify(state));
@@ -198,7 +201,7 @@ describe('TRAVEL_TO_DISTRICT', () => {
     }
   });
 
-  it('leaves existing encounter and arrest gates effective for travel', () => {
+  it('leaves existing encounter and jail gates effective for travel', () => {
     const content = createTestRegistry();
     const base = createTestState('travel-gates', content);
     const encounter = mutateState(base, (draft) => {
@@ -210,15 +213,15 @@ describe('TRAVEL_TO_DISTRICT', () => {
       advance(encounter, { type: 'TRAVEL_TO_DISTRICT', districtId: uptown }, content)
         .error,
     ).toBeDefined();
-    const arrested = advance(encounter, { type: 'ACCEPT_ARREST' }, content).state;
+    const jailed = advance(encounter, { type: 'ACCEPT_ARREST' }, content).state;
     expect(
-      advance(arrested, { type: 'TRAVEL_TO_DISTRICT', districtId: uptown }, content)
+      advance(jailed, { type: 'TRAVEL_TO_DISTRICT', districtId: uptown }, content)
         .error,
     ).toBeDefined();
     // Unrelated runtime maps stay intact even when direct command references them.
-    const snapshot = JSON.parse(JSON.stringify(arrested));
+    const snapshot = JSON.parse(JSON.stringify(jailed));
     const result = advance(
-      arrested,
+      jailed,
       {
         type: 'SELL_CANDY',
         candyId: itemId('salted-caramel'),

@@ -583,9 +583,11 @@ describe('daily upkeep and capacity enforcement', () => {
     });
     const arrest = advance(arrestState, { type: 'OFFER_BRIBE' }, content);
     expect(arrest.error).toBeUndefined();
-    expect(arrest.state.status).toBe('arrested');
+    expect(arrest.state.status).toBe('jailed');
     expect(arrest.state.clock).toEqual({ day: 2, minutes: 3 });
-    expect(arrest.state.money).toBe(100);
+    expect(arrest.state.money).toBe(75);
+    expect(arrest.state.inventory[candy]).toBe(5);
+    expect(arrest.state.heat).toBe(0);
     expect(arrest.events.map((event) => event.type)).not.toContain('UpkeepCharged');
   });
 

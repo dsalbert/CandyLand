@@ -30,10 +30,10 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
-    expect(CONTENT_VERSION).toBe('1.3.0');
+    expect(CONTENT_VERSION).toBe('1.4.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
-    expect(registry.version).toBe('1.3.0');
+    expect(registry.version).toBe('1.4.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
@@ -159,11 +159,27 @@ describe('content dataset and registry', () => {
       xpPerSuccessfulSale: 20,
       xpPerLevel: 100,
       learnSkillTimeCostMinutes: 15,
+      heatDecayMinutesPerPoint: 60,
       heatThreshold: 100,
       maxReputation: 100,
       maxInventoryPerItem: 30,
     });
     expect(registry.balance.bribe).toEqual({ cost: 25, successChance: 0.5, heatReduction: 60 });
+    expect(registry.balance.proactiveBribe).toEqual({
+      cost: 30,
+      successChance: 0.6,
+      heatReduction: 25,
+      failureHeatIncrease: 20,
+      minHeat: 1,
+    });
+    expect(registry.balance.jail).toEqual({
+      sentenceDays: 1,
+      bailCost: 100,
+      bailTimeCostMinutes: 10,
+      confiscateMoneyPercent: 25,
+      confiscateCandyPercent: 50,
+      heatAfterBooking: 25,
+    });
     expect(registry.balance.charity).toEqual({
       moneyPerHeatPoint: 1,
       moneyPerReputationPoint: 5,
@@ -349,6 +365,96 @@ describe('balance, numeric ranges, and initial state validation', () => {
     const charityZero = cloneDataset();
     charityZero.balance.charity.moneyPerReputationPoint = 0;
     expectIssue(charityZero, /moneyPerReputationPoint/);
+  });
+
+  it('rejects invalid heat decay, proactive bribe, and jail configuration', () => {
+    const decayZero = cloneDataset();
+    decayZero.balance.heatDecayMinutesPerPoint = 0;
+    expectIssue(decayZero, /heatDecayMinutesPerPoint/);
+
+    const decayFractional = cloneDataset();
+    decayFractional.balance.heatDecayMinutesPerPoint = 1.5;
+    expectIssue(decayFractional, /heatDecayMinutesPerPoint.*integer/);
+
+    const decayMissing = cloneDataset();
+    delete (decayMissing.balance as Partial<typeof decayMissing.balance>)
+      .heatDecayMinutesPerPoint;
+    expectIssue(decayMissing, /heatDecayMinutesPerPoint/);
+
+    const proactiveCost = cloneDataset();
+    proactiveCost.balance.proactiveBribe.cost = 0;
+    expectIssue(proactiveCost, /proactiveBribe\.cost/);
+
+    const proactiveChance = cloneDataset();
+    proactiveChance.balance.proactiveBribe.successChance = 1.2;
+    expectIssue(proactiveChance, /proactiveBribe\.successChance/);
+
+    const proactiveReduction = cloneDataset();
+    proactiveReduction.balance.proactiveBribe.heatReduction = 0;
+    expectIssue(proactiveReduction, /proactiveBribe\.heatReduction/);
+
+    const proactiveFailure = cloneDataset();
+    proactiveFailure.balance.proactiveBribe.failureHeatIncrease = 0;
+    expectIssue(proactiveFailure, /proactiveBribe\.failureHeatIncrease/);
+
+    const proactiveMinHeatZero = cloneDataset();
+    proactiveMinHeatZero.balance.proactiveBribe.minHeat = 0;
+    expectIssue(proactiveMinHeatZero, /proactiveBribe\.minHeat/);
+
+    const proactiveMinHeatHigh = cloneDataset();
+    proactiveMinHeatHigh.balance.proactiveBribe.minHeat = 100;
+    expectIssue(proactiveMinHeatHigh, /proactiveBribe\.minHeat/);
+
+    const proactiveMissing = cloneDataset();
+    delete (proactiveMissing.balance as Partial<typeof proactiveMissing.balance>)
+      .proactiveBribe;
+    expectIssue(proactiveMissing, /proactiveBribe/);
+
+    const sentenceDays = cloneDataset();
+    sentenceDays.balance.jail.sentenceDays = 0;
+    expectIssue(sentenceDays, /jail\.sentenceDays/);
+
+    const bailCost = cloneDataset();
+    bailCost.balance.jail.bailCost = 0;
+    expectIssue(bailCost, /jail\.bailCost/);
+
+    const bailTime = cloneDataset();
+    bailTime.balance.jail.bailTimeCostMinutes = -1;
+    expectIssue(bailTime, /jail\.bailTimeCostMinutes/);
+
+    const bailTimeZero = cloneDataset();
+    bailTimeZero.balance.jail.bailTimeCostMinutes = 0;
+    expect(validateContent(bailTimeZero)).toEqual([]);
+
+    const moneyPercentLow = cloneDataset();
+    moneyPercentLow.balance.jail.confiscateMoneyPercent = -1;
+    expectIssue(moneyPercentLow, /jail\.confiscateMoneyPercent/);
+
+    const moneyPercentHigh = cloneDataset();
+    moneyPercentHigh.balance.jail.confiscateMoneyPercent = 101;
+    expectIssue(moneyPercentHigh, /jail\.confiscateMoneyPercent/);
+
+    const candyPercentFractional = cloneDataset();
+    candyPercentFractional.balance.jail.confiscateCandyPercent = 50.5;
+    expectIssue(candyPercentFractional, /jail\.confiscateCandyPercent.*integer/);
+
+    const heatAfterHigh = cloneDataset();
+    heatAfterHigh.balance.jail.heatAfterBooking = 100;
+    expectIssue(heatAfterHigh, /jail\.heatAfterBooking/);
+
+    const heatAfterNegative = cloneDataset();
+    heatAfterNegative.balance.jail.heatAfterBooking = -1;
+    expectIssue(heatAfterNegative, /jail\.heatAfterBooking/);
+
+    const zeroPercents = cloneDataset();
+    zeroPercents.balance.jail.confiscateMoneyPercent = 0;
+    zeroPercents.balance.jail.confiscateCandyPercent = 0;
+    zeroPercents.balance.jail.heatAfterBooking = 0;
+    expect(validateContent(zeroPercents)).toEqual([]);
+
+    const jailMissing = cloneDataset();
+    delete (jailMissing.balance as Partial<typeof jailMissing.balance>).jail;
+    expectIssue(jailMissing, /jail/);
   });
 
   it('rejects out-of-range balance values and invalid initial state', () => {

@@ -3,7 +3,7 @@ import { isDomainCommand } from '@core/commands/Command';
 import type { CommandResult } from '@core/engine/CommandResult';
 import type { GameState } from '@core/state/GameState';
 
-/** Manual saving is allowed only while playing (not in encounter or arrested). */
+/** Manual saving is allowed only while playing (not in encounter or jailed). */
 export function canSave(state: GameState): boolean {
   return state.status === 'playing';
 }

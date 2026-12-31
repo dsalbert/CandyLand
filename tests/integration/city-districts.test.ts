@@ -71,7 +71,7 @@ describe('city districts travel integration', () => {
     expect(facing.error).toBeUndefined();
     const saved = await session.save('slot-1');
     expect(saved.envelope.state.player.districtId).toBe('uptown');
-    expect(saved.envelope.schemaVersion).toBe(3);
+    expect(saved.envelope.schemaVersion).toBe(4);
     const slots = await session.listSlots();
     expect(slots.find((slot) => slot.slotId === 'slot-1')).toMatchObject({
       exists: true,
@@ -228,14 +228,15 @@ describe('city districts travel integration', () => {
     });
     expect(blocked.error).toBeDefined();
     expect(session.getState().player.districtId).toBe('downtown');
-    const arrested = await session.dispatch({ type: 'ACCEPT_ARREST' });
-    expect(arrested.error).toBeUndefined();
+    const jailed = await session.dispatch({ type: 'ACCEPT_ARREST' });
+    expect(jailed.error).toBeUndefined();
+    expect(jailed.state.status).toBe('jailed');
     const snapshot = JSON.parse(JSON.stringify(session.getState()));
-    const blockedArrest = await session.dispatch({
+    const blockedJail = await session.dispatch({
       type: 'TRAVEL_TO_DISTRICT',
       districtId: uptown,
     });
-    expect(blockedArrest.error).toBeDefined();
+    expect(blockedJail.error).toBeDefined();
     expect(session.getState()).toEqual(snapshot);
   });
 

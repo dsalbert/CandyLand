@@ -34,6 +34,18 @@ export interface AcceptArrestCommand {
   type: 'ACCEPT_ARREST';
 }
 
+export interface BribePoliceCommand {
+  type: 'BRIBE_POLICE';
+}
+
+export interface PayBailCommand {
+  type: 'PAY_BAIL';
+}
+
+export interface ServeJailTimeCommand {
+  type: 'SERVE_JAIL_TIME';
+}
+
 export interface RestOrAdvanceTimeCommand {
   type: 'REST_OR_ADVANCE_TIME';
 }
@@ -74,6 +86,9 @@ export type DomainCommand =
   | DonateCharityCommand
   | OfferBribeCommand
   | AcceptArrestCommand
+  | BribePoliceCommand
+  | PayBailCommand
+  | ServeJailTimeCommand
   | RestOrAdvanceTimeCommand
   | TravelToDistrictCommand
   | UnlockChannelCommand
@@ -91,6 +106,8 @@ export type TimeCostCommandType =
   | 'BUY_CANDY_STOCK'
   | 'DONATE_CHARITY'
   | 'OFFER_BRIBE'
+  | 'BRIBE_POLICE'
+  | 'PAY_BAIL'
   | 'REST_OR_ADVANCE_TIME'
   | 'TRAVEL_TO_DISTRICT'
   | 'RUN_PASSIVE_SALE';
@@ -102,6 +119,9 @@ export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'DONATE_CHARITY',
   'OFFER_BRIBE',
   'ACCEPT_ARREST',
+  'BRIBE_POLICE',
+  'PAY_BAIL',
+  'SERVE_JAIL_TIME',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
   'UNLOCK_CHANNEL',

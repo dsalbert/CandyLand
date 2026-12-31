@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   CURRENT_SCHEMA_VERSION,
+  ContentRegistry,
   MigrationRegistry,
   SaveError,
   channelId,
   createDefaultMigrationRegistry,
   defaultMigrationRegistry,
   districtId,
+  itemId,
   migrateV1ToV2,
   migrateV2ToV3,
+  migrateV3ToV4,
   npcId,
   parseEnvelope,
   parseEnvelopeBeforeMigration,
@@ -21,6 +24,7 @@ import {
 import { CONTENT_VERSION } from '@content/index';
 import type { GameState } from '@core/index';
 import {
+  cloneDataset,
   createTestRegistry,
   createTestState,
   makeEnvelope,
@@ -40,8 +44,8 @@ describe('save envelope serialization', () => {
     const parsed = parseEnvelope(json);
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
-    expect(CURRENT_SCHEMA_VERSION).toBe(3);
-    expect(CONTENT_VERSION).toBe('1.3.0');
+    expect(CURRENT_SCHEMA_VERSION).toBe(4);
+    expect(CONTENT_VERSION).toBe('1.4.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');
@@ -172,11 +176,13 @@ describe('save migrations', () => {
     }));
     registry.register(1, migrateV1ToV2);
     registry.register(2, migrateV2ToV3);
+    registry.register(3, migrateV3ToV4);
     expect(registry.has(0)).toBe(true);
     expect(registry.has(1)).toBe(true);
     expect(registry.has(2)).toBe(true);
+    expect(registry.has(3)).toBe(true);
     const migrated = registry.migrate(v0, { content }) as unknown as typeof current;
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(migrated.state).toEqual(state);
     expect((v0 as { schemaVersion: number }).schemaVersion).toBe(0);
@@ -204,9 +210,10 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = freshDefault.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.contentVersion).toBe('1.0.0');
     const migratedState = migrated.state as GameState;
+    expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
     expect(migratedState.money).toBe(77);
     expect(migratedState.rng).toEqual({ s: 123456 });
     expect(migratedState.districts[districtId('uptown')]).toEqual({ visited: false });
@@ -257,9 +264,10 @@ describe('save migrations', () => {
 
     expect(() => migrateV2ToV3(legacy)).toThrow(/requires an active content registry/);
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.contentVersion).toBe('1.2.0');
     const migratedState = migrated.state as GameState;
+    expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
     expect(migratedState.money).toBe(123);
     expect(migratedState.rng).toEqual({ s: 987654 });
     expect(migratedState.channels[channelId('street')]).toEqual({
@@ -332,5 +340,178 @@ describe('save migrations', () => {
     } catch (error) {
       expect((error as SaveError).code).toBe('migration-missing');
     }
+  });
+
+  it('migrates a schema v3 playing/policeEncounter save to v4 preserving state and metadata', () => {
+    const content = createTestRegistry();
+    expect(() => migrateV3ToV4({ ...makeEnvelope(createTestState('v3-missing', content)), schemaVersion: 3 })).toThrow(
+      /requires an active content registry/,
+    );
+
+    const playing = createTestState('v3-playing', content);
+    playing.money = 77;
+    playing.heat = 12;
+    playing.rng = { s: 424242 };
+    playing.player.level = 2;
+    playing.player.xp = 10;
+    playing.stats.salesCompleted = 3;
+    const playingEnvelope = {
+      ...makeEnvelope(playing, {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+        saveId: 'save-v3-playing',
+        slotId: 'slot-2',
+        savedAt: '2026-07-01T10:00:00.000Z',
+        playtimeMs: 4321,
+      }),
+    } as unknown as RawSaveEnvelope;
+    const playingOriginal = JSON.parse(JSON.stringify(playingEnvelope));
+    const migratedPlaying = defaultMigrationRegistry.migrate(playingEnvelope, { content });
+    expect(migratedPlaying.schemaVersion).toBe(4);
+    expect(migratedPlaying.contentVersion).toBe('1.3.0');
+    expect(migratedPlaying.saveId).toBe('save-v3-playing');
+    expect(migratedPlaying.slotId).toBe('slot-2');
+    expect(migratedPlaying.savedAt).toBe('2026-07-01T10:00:00.000Z');
+    expect(migratedPlaying.playtimeMs).toBe(4321);
+    expect(migratedPlaying.state).toEqual(playing);
+    expect(
+      Object.prototype.hasOwnProperty.call(migratedPlaying.state as object, 'jail'),
+    ).toBe(false);
+    expect(validateGameState(migratedPlaying.state as GameState, content)).toEqual([]);
+    expect(playingEnvelope).toEqual(playingOriginal);
+
+    const encounter = createTestState('v3-encounter', content);
+    encounter.status = 'policeEncounter';
+    encounter.heat = 100;
+    encounter.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
+    const encounterEnvelope = {
+      ...makeEnvelope(encounter, { schemaVersion: 3, contentVersion: '1.3.0' }),
+    } as unknown as RawSaveEnvelope;
+    const migratedEncounter = defaultMigrationRegistry.migrate(encounterEnvelope, { content });
+    expect(migratedEncounter.schemaVersion).toBe(4);
+    expect(migratedEncounter.state).toEqual(encounter);
+    expect(
+      Object.prototype.hasOwnProperty.call(migratedEncounter.state as object, 'jail'),
+    ).toBe(false);
+    expect(validateGameState(migratedEncounter.state as GameState, content)).toEqual([]);
+  });
+
+  it('migrates a legacy schema v3 arrested save to jailed with deterministic booking', () => {
+    const content = createTestRegistry();
+    const state = createTestState('v3-arrested', content);
+    state.status = 'arrested' as never;
+    state.clock = { day: 2, minutes: 600 };
+    state.money = 100;
+    state.heat = 100;
+    state.inventory = {
+      [itemId('sour-strawberry')]: 10,
+      [itemId('salted-caramel')]: 3,
+    };
+    state.rng = { s: 123456 };
+    const legacy = {
+      ...makeEnvelope(state, {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+        saveId: 'save-v3-arrested',
+        slotId: 'slot-3',
+        savedAt: '2026-07-02T10:00:00.000Z',
+        playtimeMs: 9999,
+      }),
+    } as unknown as RawSaveEnvelope;
+    const original = JSON.parse(JSON.stringify(legacy));
+    const migrated = defaultMigrationRegistry.migrate(legacy, { content });
+    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.contentVersion).toBe('1.3.0');
+    expect(migrated.saveId).toBe('save-v3-arrested');
+    expect(migrated.slotId).toBe('slot-3');
+    expect(migrated.savedAt).toBe('2026-07-02T10:00:00.000Z');
+    expect(migrated.playtimeMs).toBe(9999);
+    const migratedState = migrated.state as GameState;
+    expect(migratedState.status).toBe('jailed');
+    expect(migratedState.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(migratedState.clock).toEqual({ day: 2, minutes: 600 });
+    expect(migratedState.money).toBe(75);
+    expect(migratedState.heat).toBe(25);
+    expect(migratedState.inventory).toEqual({
+      [itemId('sour-strawberry')]: 5,
+      [itemId('salted-caramel')]: 2,
+    });
+    expect(migratedState.rng).toEqual({ s: 123456 });
+    expect(validateGameState(migratedState, content)).toEqual([]);
+    expect(legacy).toEqual(original);
+  });
+
+  it('applies configured zero jail percentages and heat reset when migrating arrested saves', () => {
+    const dataset = cloneDataset();
+    dataset.balance.jail.confiscateMoneyPercent = 0;
+    dataset.balance.jail.confiscateCandyPercent = 0;
+    dataset.balance.jail.heatAfterBooking = 0;
+    const content = new ContentRegistry(dataset);
+    const state = createTestState('v3-arrested-zero', content);
+    state.status = 'arrested' as never;
+    state.money = 30;
+    state.heat = 100;
+    state.inventory = { [itemId('sour-strawberry')]: 1 };
+    const legacy = {
+      ...makeEnvelope(state, { schemaVersion: 3, contentVersion: '1.3.0' }),
+    } as unknown as RawSaveEnvelope;
+    const migrated = defaultMigrationRegistry.migrate(legacy, { content });
+    const migratedState = migrated.state as GameState;
+    expect(migratedState.status).toBe('jailed');
+    expect(migratedState.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(migratedState.money).toBe(30);
+    expect(migratedState.inventory).toEqual({ [itemId('sour-strawberry')]: 1 });
+    expect(migratedState.heat).toBe(0);
+    expect(validateGameState(migratedState, content)).toEqual([]);
+  });
+
+  it('preserves unknown v3 runtime entries and malformed arrested fields for validation', () => {
+    const content = createTestRegistry();
+    const unknownState = createTestState('v3-unknown', content);
+    (unknownState.channels as Record<string, unknown>).ghost = {
+      unlocked: true,
+      salesCompleted: 0,
+    };
+    const unknownEnvelope = {
+      ...makeEnvelope(unknownState, { schemaVersion: 3, contentVersion: '1.3.0' }),
+    } as unknown as RawSaveEnvelope;
+    const migratedUnknown = defaultMigrationRegistry.migrate(unknownEnvelope, { content });
+    expect(
+      (migratedUnknown.state as { channels: Record<string, unknown> }).channels.ghost,
+    ).toEqual({ unlocked: true, salesCompleted: 0 });
+    expect(validateGameState(migratedUnknown.state as GameState, content).join('\n')).toMatch(
+      /unknown channel 'ghost'/,
+    );
+
+    const malformed = createTestState('v3-malformed', content) as unknown as Record<
+      string,
+      unknown
+    >;
+    malformed.status = 'arrested';
+    malformed.clock = { day: 0, minutes: 0 };
+    malformed.money = 'not-money';
+    malformed.heat = 'hot';
+    malformed.inventory = 'not-inventory';
+    const malformedEnvelope = {
+      ...makeEnvelope(createTestState('v3-malformed', content), {
+        schemaVersion: 3,
+        contentVersion: '1.3.0',
+      }),
+      state: malformed,
+    } as unknown as RawSaveEnvelope;
+    const migratedMalformed = defaultMigrationRegistry.migrate(malformedEnvelope, { content });
+    expect(migratedMalformed.schemaVersion).toBe(4);
+    const malformedState = migratedMalformed.state as Record<string, unknown>;
+    expect(malformedState.status).toBe('jailed');
+    expect(malformedState.clock).toEqual({ day: 0, minutes: 0 });
+    expect(malformedState.money).toBe('not-money');
+    expect(malformedState.heat).toBe('hot');
+    expect(malformedState.inventory).toBe('not-inventory');
+    const issues = validateGameState(migratedMalformed.state as GameState, content).join('\n');
+    expect(issues).toMatch(/clock\.day/);
+    expect(issues).toMatch(/jail must be set while status is jailed/);
+    expect(issues).toMatch(/money/);
+    expect(issues).toMatch(/heat/);
+    expect(issues).toMatch(/inventory/);
   });
 });

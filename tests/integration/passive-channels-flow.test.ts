@@ -88,7 +88,7 @@ describe('passive channel integration flows', () => {
     expect(ordered.error).toBeUndefined();
     expect(ordered.state.money).toBe(96);
     expect(ordered.state.inventory[candy]).toBe(9);
-    expect(ordered.state.heat).toBe(2);
+    expect(ordered.state.heat).toBe(1);
     expect(ordered.state.clock).toEqual({ day: 2, minutes: 10 });
     expect(ordered.state.player.xp).toBe(20);
     expect(ordered.state.channels[internet]).toEqual({
@@ -108,6 +108,8 @@ describe('passive channel integration flows', () => {
       'ClockAdvanced',
       'UpkeepCharged',
       'MoneyChanged',
+      'HeatDecayed',
+      'HeatChanged',
     ]);
     expect(ordered.events).toContainEqual({
       type: 'UpkeepCharged',
@@ -115,14 +117,19 @@ describe('passive channel integration flows', () => {
       amount: 10,
       money: 96,
     });
+    expect(ordered.events).toContainEqual({
+      type: 'HeatDecayed',
+      amount: 1,
+      heat: 1,
+    });
     const autosave = await storage.read('autosave');
     expect(autosave?.state).toEqual(ordered.state);
-    expect(autosave?.schemaVersion).toBe(3);
+    expect(autosave?.schemaVersion).toBe(4);
     expect(autosave?.contentVersion).toBe(content.version);
-    expect(autosave?.contentVersion).toBe('1.3.0');
+    expect(autosave?.contentVersion).toBe('1.4.0');
 
     const saved = await session.save('slot-2');
-    expect(saved.envelope.schemaVersion).toBe(3);
+    expect(saved.envelope.schemaVersion).toBe(4);
     const loader = createSession(storage);
     const loaded = await loader.session.load('slot-2');
     expect(loaded.state).toEqual(ordered.state);

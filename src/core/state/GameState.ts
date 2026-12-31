@@ -39,6 +39,13 @@ export interface PoliceState {
   nextEncounterSeq: number;
 }
 
+export interface JailRuntimeState {
+  /** Integer day at which the sentence ends; always >= clock.day while jailed. */
+  releaseDay: number;
+  /** Nonnegative integer bail amount set at booking (defaults to jail.bailCost). */
+  bailAmount: number;
+}
+
 export interface GameFlags {
   firstSaleCompleted: boolean;
   metSupplier: boolean;
@@ -72,6 +79,8 @@ export interface GameState {
   channels: Record<ChannelId, ChannelRuntimeState>;
 
   police: PoliceState;
+  /** Present if and only if status is `jailed`. */
+  jail?: JailRuntimeState;
   flags: GameFlags;
   stats: GameStats;
 }
@@ -104,6 +113,7 @@ export function cloneGameState(state: GameState): GameState {
     npcs,
     channels,
     police: { ...state.police },
+    ...(state.jail !== undefined ? { jail: { ...state.jail } } : {}),
     flags: { ...state.flags },
     stats: { ...state.stats },
   };

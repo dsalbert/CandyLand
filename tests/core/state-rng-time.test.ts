@@ -42,6 +42,7 @@ describe('initial state and invariants', () => {
     expect(state.inventory).toEqual({ [itemId('sour-strawberry')]: 10 });
     expect(Object.prototype.hasOwnProperty.call(state, 'eventLog')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(state, 'schemaVersion')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(state, 'jail')).toBe(false);
     expect(state.police).toEqual({ nextEncounterSeq: 1 });
     expect(state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(state.stats).toEqual({
@@ -174,6 +175,9 @@ describe('seeded RNG', () => {
       { type: 'DONATE_CHARITY', charityId: interactionId('city-charity'), amount: 1 },
       { type: 'OFFER_BRIBE' },
       { type: 'ACCEPT_ARREST' },
+      { type: 'BRIBE_POLICE' },
+      { type: 'PAY_BAIL' },
+      { type: 'SERVE_JAIL_TIME' },
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('downtown') },
       { type: 'TRAVEL_TO_DISTRICT', districtId: districtId('ghost-district') },
       { type: 'LEARN_SKILL', skillId: skillId('smooth-talker') },
@@ -246,6 +250,8 @@ describe('action-based time', () => {
     expect(getActionTimeCostMinutes('BUY_CANDY_STOCK', balance)).toBe(5);
     expect(getActionTimeCostMinutes('DONATE_CHARITY', balance)).toBe(5);
     expect(getActionTimeCostMinutes('OFFER_BRIBE', balance)).toBe(5);
+    expect(getActionTimeCostMinutes('BRIBE_POLICE', balance)).toBe(5);
+    expect(getActionTimeCostMinutes('PAY_BAIL', balance)).toBe(10);
     expect(getActionTimeCostMinutes('REST_OR_ADVANCE_TIME', balance)).toBe(60);
     expect(getActionTimeCostMinutes('TRAVEL_TO_DISTRICT', balance)).toBe(30);
     expect(getActionTimeCostMinutes('LEARN_SKILL', balance)).toBe(15);

@@ -70,6 +70,36 @@ export function validateGameState(
     }
   }
 
+  const stateRecord = state as unknown as Record<string, unknown>;
+  const hasJail =
+    Object.prototype.hasOwnProperty.call(stateRecord, 'jail') &&
+    stateRecord.jail !== undefined;
+  const jailRaw = stateRecord.jail;
+  if (state.status === 'jailed') {
+    if (!hasJail) {
+      push('jail must be set while status is jailed.');
+    } else if (!isRecord(jailRaw)) {
+      push('jail must be an object.');
+    } else {
+      const clockDay =
+        isRecord(state.clock) && isInteger(state.clock.day)
+          ? state.clock.day
+          : undefined;
+      if (
+        !isInteger(jailRaw.releaseDay) ||
+        jailRaw.releaseDay < 1 ||
+        (clockDay !== undefined && jailRaw.releaseDay < clockDay)
+      ) {
+        push('jail.releaseDay must be an integer >= 1 and >= clock.day.');
+      }
+      if (!isInteger(jailRaw.bailAmount) || jailRaw.bailAmount < 0) {
+        push('jail.bailAmount must be a nonnegative integer.');
+      }
+    }
+  } else if (hasJail) {
+    push('jail must be absent unless status is jailed.');
+  }
+
   if (!isRecord(state.player)) {
     push('player must be an object.');
   } else {
