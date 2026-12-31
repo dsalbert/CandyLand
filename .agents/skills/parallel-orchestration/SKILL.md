@@ -17,6 +17,7 @@ Follow these rules across orchestrator, worker, and reviewer roles to keep conte
   4. Exact test/lint command to run
 - **Avoid dumping broad repo history or full files** into worker prompts; let workers read only what they need.
 - **Escalate models only on failure.** Dispatch on the default cheap worker first. If a worker fails verification twice, re-dispatch to a stronger model or narrower subtask.
+- **Generate a PR/MR description after committing.** When changes are committed to a branch and the branch is likely to be pushed, produce a copy-pasteable PR/MR description per `.agents/skills/pr-description/SKILL.md`.
 
 ## 2. Worker Rules (Execution & Handoff)
 - **Verify workspace first.** Run `pwd` and `git rev-parse --show-toplevel` before editing to confirm you are in the assigned worktree/branch.
