@@ -95,7 +95,7 @@ Unlocked channels with `upkeepCostPerDay` SHALL be charged when a valid domain c
 
 #### Scenario: Upkeep does not run outside playing
 
-- **GIVEN** a command that crosses midnight but ends in `policeEncounter` or `arrested`, or an invalid command
+- **GIVEN** a command that crosses midnight but ends in `policeEncounter` or `jailed`, or an invalid command
 - **WHEN** it resolves
 - **THEN** no upkeep is charged and no `UpkeepCharged`/`ChannelLocked` event is emitted
 
@@ -121,8 +121,8 @@ The UI SHALL expose pure channel selectors for rows, unlock availability/reasons
 - **WHEN** the action is attempted
 - **THEN** a readable inline error is shown, the screen stays open, and state/clock/RNG remain unchanged
 
-#### Scenario: Pause menu fits eight buttons
+#### Scenario: Pause menu fits nine buttons
 
 - **GIVEN** the `640×360` logical canvas
-- **WHEN** the pause menu lays out its eight buttons
+- **WHEN** the pause menu lays out its nine buttons
 - **THEN** all buttons fit inside the pause panel without overlap and remain within the canvas

@@ -55,7 +55,7 @@ The HUD SHALL display current money, heat numeric value with its text label, in-
 
 ### Requirement: Pause and resume
 
-The pause menu SHALL provide Resume, Save Game, Load Game, Mute toggle, and Return to Title. Opening pause MUST suspend world movement and resuming MUST restore it. Save Game MUST be unavailable when game status is `policeEncounter` or `arrested`.
+The pause menu SHALL provide Resume, City Map, Skills, Channels, Bribe, Save Game, Load Game, Sound/Mute toggle, and Return to Title in a nine-button layout within `640×360`. Opening pause MUST suspend world movement and resuming MUST restore it. Save Game MUST be unavailable when game status is `policeEncounter` or `jailed`.
 
 #### Scenario: Pause and resume
 
@@ -71,13 +71,13 @@ The pause menu SHALL provide Resume, Save Game, Load Game, Mute toggle, and Retu
 
 #### Scenario: Save unavailable outside playing
 
-- **GIVEN** the game status is `policeEncounter` or `arrested`
+- **GIVEN** the game status is `policeEncounter` or `jailed`
 - **WHEN** the player views save actions
 - **THEN** Save Game is disabled or unavailable and no save is written
 
 ### Requirement: Modal input ownership
 
-When a dialogue, sale, inventory, supplier, save, charity, police, or arrest modal is open, the game MUST block world movement and world interaction input and route input to the top modal. Closing the active modal MUST return input to the appropriate context unless the game is arrested or paused.
+When a dialogue, sale, inventory, supplier, save, charity, City Map, Skills, Channels, Bribe, police encounter, or Jail modal is open, the game MUST block world movement and world interaction input and route input to the top modal. Closing the active modal MUST return input to the appropriate context unless the game is jailed or paused.
 
 #### Scenario: Open a modal while moving
 
@@ -89,11 +89,11 @@ When a dialogue, sale, inventory, supplier, save, charity, police, or arrest mod
 
 - **GIVEN** a non-blocking gameplay modal is open above the world
 - **WHEN** the player closes it
-- **THEN** world movement and interaction controls become active again unless the game is arrested or paused
+- **THEN** world movement and interaction controls become active again unless the game is jailed or paused
 
 ### Requirement: Input precedence and focus safety
 
-The game SHALL route `Escape` to the top non-blocking modal or dialogue first and open Pause only when the modal stack is empty while `playing`. `Escape` MUST NOT dismiss a police encounter or arrest screen. Action keys MUST be edge-triggered with post-close suppression, handled keys MUST prevent browser defaults, and held keys MUST clear on blur, hidden visibility, and file-dialog open.
+The game SHALL route `Escape` to the top non-blocking modal or dialogue first and open Pause only when the modal stack is empty while `playing`. `Escape` MUST NOT dismiss a police encounter or Jail screen. Action keys MUST be edge-triggered with post-close suppression, handled keys MUST prevent browser defaults, and held keys MUST clear on blur, hidden visibility, and file-dialog open.
 
 #### Scenario: Escape closes the top modal before pausing
 
@@ -101,9 +101,9 @@ The game SHALL route `Escape` to the top non-blocking modal or dialogue first an
 - **WHEN** the player presses Escape
 - **THEN** the top modal closes and the pause menu does not open until Escape is pressed again with no modal open
 
-#### Scenario: Escape does not dismiss police encounter or arrest
+#### Scenario: Escape does not dismiss police encounter or jail
 
-- **GIVEN** a police encounter modal or arrest screen is active
+- **GIVEN** a police encounter modal or Jail screen is active
 - **WHEN** the player presses Escape
 - **THEN** the active modal or screen remains active and the pause menu does not open
 
@@ -121,7 +121,7 @@ The game SHALL route `Escape` to the top non-blocking modal or dialogue first an
 
 ### Requirement: Block contextual shortcuts outside play
 
-While the title screen, arrest screen, police encounter, dialogue, or another modal is active, `P` and `I`/`Tab` MUST be ignored. `P` MUST open or close Pause only with an empty modal stack while `playing`, and `I`/`Tab` MUST toggle the inventory screen only while `playing` with no blocking modal.
+While the title screen, Jail screen, police encounter, dialogue, or another modal is active, `P` and `I`/`Tab` MUST be ignored. `P` MUST open or close Pause only with an empty modal stack while `playing`, and `I`/`Tab` MUST toggle the inventory screen only while `playing` with no blocking modal.
 
 #### Scenario: Pause and inventory shortcuts while playing
 
@@ -131,7 +131,7 @@ While the title screen, arrest screen, police encounter, dialogue, or another mo
 
 #### Scenario: Pause and inventory shortcuts ignored in blocking contexts
 
-- **GIVEN** the title screen, arrest screen, police encounter, dialogue, or another modal is active
+- **GIVEN** the title screen, Jail screen, police encounter, dialogue, or another modal is active
 - **WHEN** the player presses `P` or `I`/`Tab`
 - **THEN** neither pause nor inventory opens and input remains owned by the active context
 
@@ -157,15 +157,15 @@ Audio SHALL be created or resumed only after the first trusted user gesture on t
 - **WHEN** the player enables mute or the tab becomes hidden
 - **THEN** tones are silenced or suspended until unmuted or visible again
 
-### Requirement: Arrested session blocks play
+### Requirement: Jailed session blocks play
 
-When the game enters the arrested state, the shell SHALL show an arrest screen and block sales, movement, charity, dialogue, and other world actions until the player loads a save or starts a new game.
+When the game enters the jailed state, the shell SHALL show a non-dismissible Jail screen and block sales, movement, charity, dialogue, saving, and other world actions until the player pays bail, serves jail time, loads a save, or starts a new game.
 
-#### Scenario: Arrest screen is active
+#### Scenario: Jail screen is active
 
-- **GIVEN** the player has been arrested
-- **WHEN** the arrest screen is visible
-- **THEN** the game does not accept street-sale, movement, charity, or dialogue actions and offers only load/new-game recovery actions
+- **GIVEN** the player has been jailed
+- **WHEN** the Jail screen is visible
+- **THEN** the game does not accept street-sale, movement, charity, dialogue, or saving actions and offers Pay Bail, Serve Time, Load Game, and New Game actions
 
 ### Requirement: Show startup content validation error
 

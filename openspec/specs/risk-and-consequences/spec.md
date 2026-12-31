@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Represent bounded heat with readable labels, trigger police encounters from any risk source, provide explicit bribe and arrest-resolution commands, and apply scaled charity and bounded reputation effects.
+Represent bounded heat with readable labels, trigger police encounters from any risk source, provide explicit bribe and jail-resolution commands, and apply scaled charity and bounded reputation effects.
 
 ## Requirements
 ### Requirement: Maintain bounded heat and readable labels
@@ -51,7 +51,7 @@ Any valid command that increases heat to 100 or more SHALL clamp heat to 100, en
 
 ### Requirement: Resolve an encounter with a bribe
 
-`OFFER_BRIBE` SHALL be valid only during `policeEncounter` and when money is at least the configured bribe cost; it consumes exactly one RNG draw and advances configured time. Success MUST deduct the bribe cost, reduce heat by `heatReduction` so post-bribe heat is strictly below 100, clear the encounter, return to `playing`, and emit `BribeAccepted`. Failure MUST NOT deduct money and MUST transition to `arrested`.
+`OFFER_BRIBE` SHALL be valid only during `policeEncounter` and when money is at least the bribe cost; it consumes exactly one RNG draw and advances configured time. Success MUST deduct the cost, reduce heat by `heatReduction` so post-bribe heat is below 100, clear the encounter, return to `playing`, and emit `BribeAccepted`. Failure MUST NOT deduct a fee and MUST book `jailed` with jail terms, confiscation, and heat reset, emitting `BribeRejected`, `PlayerArrested`, and booking events.
 
 #### Scenario: Successful bribe
 
@@ -61,9 +61,9 @@ Any valid command that increases heat to 100 or more SHALL clamp heat to 100, en
 
 #### Scenario: Failed bribe keeps money
 
-- **GIVEN** a police encounter is active, money is 30, and the deterministic bribe outcome is failure
+- **GIVEN** a police encounter is active, money is 30, jail money confiscation is `0%`, and the deterministic bribe outcome is failure
 - **WHEN** the player offers the bribe
-- **THEN** money remains 30, status becomes `arrested`, and `PlayerArrested` is emitted
+- **THEN** no bribe fee is deducted so money remains 30, status becomes `jailed` with booking terms, and `BribeRejected`, `PlayerArrested`, and `JailBooked` are emitted
 
 #### Scenario: Unaffordable bribe is unavailable
 
@@ -79,23 +79,13 @@ Any valid command that increases heat to 100 or more SHALL clamp heat to 100, en
 
 ### Requirement: Accept arrest explicitly
 
-`ACCEPT_ARREST` SHALL always be valid during `policeEncounter` and MUST transition directly to `arrested` with no RNG draw, no money deduction, and emit `PlayerArrested`.
+`ACCEPT_ARREST` SHALL always be valid during `policeEncounter` and MUST book the non-terminal `jailed` state with deterministic bail/sentence terms, money and candy confiscation, and booking heat reset, emitting `PlayerArrested` and `JailBooked` plus booking events. It MUST consume no RNG draw, no bribe fee, and no clock advance.
 
 #### Scenario: Surrender during an encounter
 
 - **GIVEN** a police encounter is active and the player has enough money for a bribe
 - **WHEN** the player chooses `ACCEPT_ARREST`
-- **THEN** status becomes `arrested`, money and RNG remain unchanged, and `PlayerArrested` is emitted
-
-### Requirement: Arrested state is terminal for the run
-
-Arrest SHALL be terminal for the current run. While `arrested`, all domain commands MUST be rejected without changing state or RNG; only loading a save or starting a new game may resume play.
-
-#### Scenario: Reject actions while arrested
-
-- **GIVEN** the game status is `arrested`
-- **WHEN** the player attempts to sell candy, buy stock, donate, move, or interact
-- **THEN** those commands are rejected and state remains unchanged
+- **THEN** status becomes `jailed`, booking terms/confiscation/heat reset apply, RNG and clock remain unchanged, and `PlayerArrested` plus `JailBooked` are emitted
 
 ### Requirement: Donate to charity with scaled formula
 
@@ -168,13 +158,3 @@ The game SHALL provide a charity screen with amount entry or quantity controls, 
 - **GIVEN** the charity screen is open
 - **WHEN** the player cancels
 - **THEN** the screen closes and state remains unchanged
-
-### Requirement: Display arrest screen
-
-When the game enters the arrested state, the game SHALL show an arrest screen with a run summary and only Load Game or New Game recovery actions, blocking world movement, sales, charity, and dialogue.
-
-#### Scenario: Arrest screen blocks gameplay
-
-- **GIVEN** the player is arrested
-- **WHEN** the arrest screen is shown
-- **THEN** world and gameplay actions are blocked and only Load Game and New Game recovery actions are available

@@ -61,19 +61,19 @@ The Playwright suite SHALL drive the real canvas UI with keyboard and canvas mou
 
 ### Requirement: Browser coverage of risk, saves, and browser behaviors
 
-The Playwright suite SHALL verify police threshold and bribe/arrest resolution where deterministic, localStorage save/load/export/import including file-chooser selection and schema v1→v2 migration, audio gesture unlock and mute, and the WebGL-unavailable fallback.
+The Playwright suite SHALL verify police threshold, bribe/jail resolution, and proactive bribery/jail release flows where deterministic, localStorage save/load/export/import including file-chooser selection and schema v1→v4 migration, audio gesture unlock and mute, and the WebGL-unavailable fallback.
 
-#### Scenario: Police encounter and arrest paths
+#### Scenario: Police encounter and jail paths
 
 - **GIVEN** a prepared deterministic save or seed that reaches heat `100`
 - **WHEN** the test triggers the police encounter and chooses Bribe or Accept Arrest
-- **THEN** the appropriate encounter or arrest screen appears, unavailable actions are blocked, and the resulting state matches the deterministic outcome (including arrest recovery via Load Game/New Game)
+- **THEN** the appropriate encounter or Jail screen appears, unavailable actions are blocked, and the resulting state matches the deterministic outcome (including jail booking/confiscation, bail/serve-time release, and Load Game/New Game recovery)
 
 #### Scenario: Save, export, import, and migration
 
 - **GIVEN** an active game and the save/load screen
 - **WHEN** the test saves to a manual slot, reloads the page, loads the slot, exports a download, imports a JSON save through the hidden file input, and imports a schema version 1 fixture into a slot
-- **THEN** state restores, the exported file contains a `candyland-save` envelope, imported data lands in the target slot with the target slot ID winning, the legacy v1 save migrates to schema 2 with Uptown unvisited, and corrupt data is rejected without overwriting existing slots
+- **THEN** state restores, the exported file contains a `candyland-save` envelope, imported data lands in the target slot with the target slot ID winning, the legacy v1 save migrates to schema 4 with Uptown unvisited and locked passive channels, and corrupt data is rejected without overwriting existing slots
 
 #### Scenario: Audio unlock, mute, and WebGL fallback
 
