@@ -5,10 +5,12 @@ import type { CommandResult } from '@core/engine/CommandResult';
 import { commandError } from '@core/engine/CommandResult';
 import type {
   InventoryChangedEvent,
+  LevelUpEvent,
   MoneyChangedEvent,
   NotificationRaisedEvent,
   SaleCompletedEvent,
   SaleRejectedEvent,
+  XpGainedEvent,
 } from '@core/events/GameEvent';
 import type { GameState } from '@core/state/GameState';
 import { cloneGameState } from '@core/state/GameState';
@@ -30,6 +32,7 @@ import {
   makeMoneyChangedEvent,
 } from '@core/systems/police-system';
 import { rollChance } from '@core/rng/seeded-rng';
+import { applyXpGain } from '@core/systems/progression-system';
 import {
   advanceStateClock,
   getActionTimeCostMinutes,
@@ -129,6 +132,33 @@ export function sellCandyHandler(
       channelRuntime.salesCompleted += 1;
     }
     next.flags.firstSaleCompleted = true;
+    const previousLevel = next.player.level;
+    const xpOutcome = applyXpGain(
+      next.player,
+      balance.xpPerSuccessfulSale,
+      balance.xpPerLevel,
+    );
+    next.player.level = xpOutcome.level;
+    next.player.xp = xpOutcome.xp;
+    next.player.skillPoints = xpOutcome.skillPoints;
+    const progressionEvents: CommandResult['events'] = [];
+    if (balance.xpPerSuccessfulSale > 0) {
+      const xpEvent: XpGainedEvent = {
+        type: 'XpGained',
+        amount: balance.xpPerSuccessfulSale,
+        xp: xpOutcome.xp,
+        level: xpOutcome.level,
+      };
+      progressionEvents.push(xpEvent);
+    }
+    for (let gained = 1; gained <= xpOutcome.levelsGained; gained += 1) {
+      const levelUpEvent: LevelUpEvent = {
+        type: 'LevelUp',
+        level: previousLevel + gained,
+        skillPoints: xpOutcome.skillPoints - (xpOutcome.levelsGained - gained),
+      };
+      progressionEvents.push(levelUpEvent);
+    }
     const heatResult = applyHeatGainInPlace(next, riskAdded, content);
     const clockEvent = advanceStateClock(
       next,
@@ -157,6 +187,7 @@ export function sellCandyHandler(
       inventoryEvent,
       moneyEvent,
       makeHeatChangedEvent(heatResult.previousHeat, heatResult.heat),
+      ...progressionEvents,
       clockEvent,
     );
     if (heatResult.encounterEvent) events.push(heatResult.encounterEvent);

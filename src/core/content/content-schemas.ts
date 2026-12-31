@@ -142,6 +142,9 @@ export interface BalanceConfig {
   bribeTimeCostMinutes: number;
   restTimeCostMinutes: number;
   travelTimeCostMinutes: number;
+  xpPerSuccessfulSale: number;
+  xpPerLevel: number;
+  learnSkillTimeCostMinutes: number;
   heatThreshold: number;
   maxReputation: number;
   maxInventoryPerItem: number;

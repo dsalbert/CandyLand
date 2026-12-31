@@ -19,5 +19,8 @@ export const GAME_EVENT_TYPES: readonly GameEventType[] = [
   'CharityDonated',
   'ChannelUnlocked',
   'DistrictTraveled',
+  'XpGained',
+  'LevelUp',
+  'SkillLearned',
   'NotificationRaised',
 ];

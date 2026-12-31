@@ -12,6 +12,7 @@ import {
   npcId as makeNpcId,
   type DistrictId,
   type ItemId,
+  type SkillId,
 } from '@core/types/ids';
 import { downloadJsonFile } from '@platform/browser/download-file';
 import { isBrowserDocumentHidden } from '@platform/browser/visibility';
@@ -37,6 +38,7 @@ import { InventoryScreen } from '@ui/screens/InventoryScreen';
 import { CharityScreen } from '@ui/screens/CharityScreen';
 import { PauseMenuScreen } from '@ui/screens/PauseMenuScreen';
 import { CityMapScreen } from '@ui/screens/CityMapScreen';
+import { SkillsScreen } from '@ui/screens/SkillsScreen';
 import { SaveLoadScreen } from '@ui/screens/SaveLoadScreen';
 import { PoliceEncounterScreen } from '@ui/screens/PoliceEncounterScreen';
 import { ArrestScreen } from '@ui/screens/ArrestScreen';
@@ -538,6 +540,7 @@ export class UIScene extends Phaser.Scene {
       muted: this.audio.isMuted(),
       onResume: () => this.cancelAndCloseTop(),
       onCityMap: () => this.openCityMapScreen(),
+      onSkills: () => this.openSkillsScreen(),
       onSaveGame: () => this.openSaveLoadScreen(true),
       onLoadGame: () => this.openSaveLoadScreen(true),
       onToggleMute: () => this.audio.toggleMute(),
@@ -572,6 +575,26 @@ export class UIScene extends Phaser.Scene {
     this.syncStatusScreens();
     const world = this.scene.get('WorldScene') as WorldScene;
     world.syncFromState?.();
+    return undefined;
+  }
+
+  private openSkillsScreen(): void {
+    if (this.modalStack.topKind() !== 'pause') return;
+    const screen = new SkillsScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onLearn: (skillId) => this.confirmLearnSkill(skillId),
+      onClose: () => this.cancelAndCloseTop(),
+    });
+    this.pushModal('skills', 'skills', screen);
+  }
+
+  private async confirmLearnSkill(skillId: SkillId): Promise<string | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'LEARN_SKILL',
+      skillId,
+    });
+    if (result.error) return result.error.message;
     return undefined;
   }
 
@@ -741,6 +764,24 @@ export class UIScene extends Phaser.Scene {
       case 'ChannelUnlocked':
         this.enqueueToast('New sales channel unlocked.', 'info');
         break;
+      case 'LevelUp':
+        this.enqueueToast(
+          `Level up! You are now level ${event.level} and gained a skill point.`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'SkillLearned': {
+        const skillName = this.content.hasSkill(event.skillId)
+          ? this.content.getSkill(event.skillId).name
+          : String(event.skillId);
+        this.enqueueToast(
+          `Learned ${skillName} (rank ${event.rank}).`,
+          'success',
+        );
+        this.audio.playConfirm();
+        break;
+      }
       case 'DistrictTraveled': {
         const destination = this.content.hasDistrict(event.toDistrictId)
           ? this.content.getDistrict(event.toDistrictId).name

@@ -11,6 +11,7 @@ import {
   interactionId,
   itemId,
   npcId,
+  skillId,
 } from '@core/types/ids';
 import { CONTENT_VERSION } from './content-version';
 
@@ -262,6 +263,9 @@ export const gameContentDataset: ContentDataset = {
     bribeTimeCostMinutes: 5,
     restTimeCostMinutes: 60,
     travelTimeCostMinutes: 30,
+    xpPerSuccessfulSale: 20,
+    xpPerLevel: 100,
+    learnSkillTimeCostMinutes: 15,
     heatThreshold: 100,
     maxReputation: 100,
     maxInventoryPerItem: 30,
@@ -286,7 +290,20 @@ export const gameContentDataset: ContentDataset = {
     },
   },
   items: [sourStrawberry, saltedCaramel],
-  skills: [],
+  skills: [
+    {
+      id: skillId('smooth-talker'),
+      name: 'Smooth Talker',
+      maxRank: 5,
+      saleSuccessBonusPerRank: 0.03,
+    },
+    {
+      id: skillId('cold-reader'),
+      name: 'Cold Reader',
+      maxRank: 3,
+      saleSuccessBonusPerRank: 0.05,
+    },
+  ],
   districts: [
     {
       id: districtId('downtown'),
