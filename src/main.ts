@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { isWebGLAvailable } from '@platform/browser/webgl';
 import type { StartupErrorDescription } from '@platform/browser/startup-errors';
 import { createCandyLandGame, DEFAULT_SEED } from '@game/CandyLandGame';
+import { installQaBridge, isQaModeEnabled } from '@game/qaBridge';
 import { startGameContext } from '@game/startup';
 
 function showWebGLFallback(reason?: string): void {
@@ -88,6 +89,9 @@ function startGame(): void {
 
   try {
     const game = createCandyLandGame(context);
+    if (isQaModeEnabled(window.location.search)) {
+      installQaBridge(game, context);
+    }
 
     game.events.once(Phaser.Core.Events.READY, () => {
       if (!(game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer)) {

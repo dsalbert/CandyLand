@@ -16,12 +16,19 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NPM_CONFIG_AUDIT=false \
     NPM_CONFIG_FUND=false \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
+    PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright \
     PATH=/workspace/node_modules/.bin:${PATH}
 
 # Keep this list aligned with docker-compose.yml and the project requirements.
 # build-essential/python3/pkg-config cover npm packages that need native
 # compilation; the other packages support HTTPS, Git, shell scripts, network
-# inspection, and process/port debugging.
+# inspection, and process/port debugging. The Playwright browser runtime
+# libraries below cover the complete Debian 12 dependency sets for Chromium
+# and the opt-in Firefox project (GTK3, dbus-glib, gdk-pixbuf, Pango/Cairo,
+# xcb-shm/X input libs, and GStreamer's libavcodec59); browser binaries
+# themselves are installed into PLAYWRIGHT_BROWSERS_PATH at runtime because
+# npm deps live on the workspace bind mount and the root filesystem is
+# read-only.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -35,6 +42,49 @@ RUN apt-get update \
         python3 \
         pkg-config \
         build-essential \
+        fontconfig \
+        fonts-dejavu-core \
+        fonts-liberation \
+        libasound2 \
+        libatk-bridge2.0-0 \
+        libatk1.0-0 \
+        libatspi2.0-0 \
+        libavcodec59 \
+        libcairo-gobject2 \
+        libcairo2 \
+        libcups2 \
+        libdbus-1-3 \
+        libdbus-glib-1-2 \
+        libdrm2 \
+        libegl1 \
+        libfontconfig1 \
+        libfreetype6 \
+        libgbm1 \
+        libgdk-pixbuf-2.0-0 \
+        libglib2.0-0 \
+        libgles2 \
+        libgtk-3-0 \
+        libharfbuzz0b \
+        libnspr4 \
+        libnss3 \
+        libpango-1.0-0 \
+        libpangocairo-1.0-0 \
+        libx11-6 \
+        libx11-xcb1 \
+        libxcb-shm0 \
+        libxcb1 \
+        libxcomposite1 \
+        libxcursor1 \
+        libxdamage1 \
+        libxext6 \
+        libxfixes3 \
+        libxi6 \
+        libxkbcommon0 \
+        libxrandr2 \
+        libxrender1 \
+        libxshmfence1 \
+        libxtst6 \
+        xvfb \
     && git config --system --add safe.directory /workspace \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

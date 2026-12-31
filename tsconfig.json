@@ -21,6 +21,6 @@
       "@platform/*": ["./src/platform/*"]
     }
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"],
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],
   "exclude": ["tests/fixtures/boundary-violations"]
 }

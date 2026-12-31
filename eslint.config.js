@@ -111,7 +111,12 @@ export default tseslint.config(
     rules: boundaryRules,
   },
   {
-    files: ['scripts/**/*.{js,cjs,mjs}', '*.config.{js,mjs,ts}', 'eslint.config.js'],
+    files: [
+      'scripts/**/*.{js,cjs,mjs}',
+      'tests/e2e/**/*.mjs',
+      '*.config.{js,mjs,ts}',
+      'eslint.config.js',
+    ],
     languageOptions: {
       globals: {
         ...globals.node,
