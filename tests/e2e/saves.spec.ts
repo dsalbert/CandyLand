@@ -45,7 +45,7 @@ test.describe('browser saves, export/import, and migration', () => {
     const stored = await waitForStoredSave(page, 'slot-1');
     await waitForUiText(page, 'Saved to Slot 1.');
     expect(stored.format).toBe('candyland-save');
-    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+    expect(CURRENT_SCHEMA_VERSION).toBe(6);
     expect(stored.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(stored.contentVersion).toBe(CONTENT_VERSION);
     expect(stored.slotId).toBe('slot-1');
@@ -192,7 +192,7 @@ test.describe('browser saves, export/import, and migration', () => {
     expect(await readStoredSave(page, 'slot-2')).not.toBeNull();
   });
 
-  test('imports and loads a legacy schema v1 save through v2/v3/v4 to v5', async ({ page }) => {
+  test('imports and loads a legacy schema v1 save through v2/v3/v4/v5 to v6', async ({ page }) => {
     await gotoGame(page, { seed: SEED_SUCCESS });
     await clickTitleButton(page, 'load-game');
     await waitForUiText(page, 'Save / Load');
@@ -278,7 +278,7 @@ test.describe('browser saves, export/import, and migration', () => {
     );
   });
 
-  test('migrates a legacy schema v3 arrested save to jailed schema v5 with terms and confiscation', async ({
+  test('migrates a legacy schema v3 arrested save to jailed schema v6 with terms and confiscation', async ({
     page,
   }) => {
     await startNewGame(page, SEED_SUCCESS);
@@ -312,7 +312,7 @@ test.describe('browser saves, export/import, and migration', () => {
       (state) => state.status === 'jailed',
       'legacy arrested save should migrate to jailed state',
     );
-    expect(loaded.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(loaded.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(loaded.money).toBe(75);
     expect(loaded.inventory).toEqual({ 'sour-strawberry': 5 });
     expect(loaded.heat).toBe(25);

@@ -36,7 +36,7 @@ describe('input precedence table', () => {
     expect(world('Space')).toEqual({ type: 'worldInteract', key: 'Space' });
     expect(world('ArrowLeft').type).toBe('none');
 
-    for (const context of ['modal', 'policeEncounter', 'jailed'] as const) {
+    for (const context of ['modal', 'policeEncounter', 'jailed', 'court'] as const) {
       expect(resolveInputAction('KeyP', context).type).toBe('none');
       expect(resolveInputAction('KeyI', context).type).toBe('none');
       expect(resolveInputAction('Tab', context).type).toBe('none');
@@ -62,9 +62,14 @@ describe('input precedence table', () => {
     expect(resolveInputAction('Enter', 'policeEncounter').type).toBe('activate');
     expect(resolveInputAction('Enter', 'jailed').type).toBe('activate');
 
-    for (const context of ['policeEncounter', 'jailed'] as const) {
+    for (const context of ['policeEncounter', 'jailed', 'court'] as const) {
       expect(resolveInputAction('Escape', context).type).toBe('none');
     }
+    expect(resolveInputAction('Enter', 'court').type).toBe('activate');
+    expect(resolveInputAction('KeyE', 'court').type).toBe('activate');
+    expect(resolveInputAction('Space', 'court').type).toBe('activate');
+    expect(resolveInputAction('ArrowDown', 'court').type).toBe('moveFocus');
+    expect(resolveInputAction('KeyP', 'court').type).toBe('none');
   });
 
   it('ignores unknown keys', () => {
@@ -75,6 +80,7 @@ describe('input precedence table', () => {
       'pause',
       'policeEncounter',
       'jailed',
+      'court',
     ];
     for (const context of contexts) {
       expect(resolveInputAction('KeyQ', context).type).toBe('none');

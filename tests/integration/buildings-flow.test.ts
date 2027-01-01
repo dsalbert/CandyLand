@@ -61,8 +61,8 @@ describe('enterable building integration flows', () => {
     expect(await storage.read('autosave')).toBeNull();
 
     const saved = await session.save('slot-1');
-    expect(saved.envelope.schemaVersion).toBe(5);
-    expect(saved.envelope.contentVersion).toBe('1.6.0');
+    expect(saved.envelope.schemaVersion).toBe(6);
+    expect(saved.envelope.contentVersion).toBe('1.7.0');
     expect(saved.envelope.state.player).toMatchObject({
       interiorId: 'downtown-sweet-spot',
       x: 88,
@@ -152,7 +152,7 @@ describe('enterable building integration flows', () => {
     storage.setRaw('slot-3', rawLegacy);
     const { session: legacySession } = createSession(storage);
     const migrated = await legacySession.load('slot-3');
-    expect(migrated.envelope.schemaVersion).toBe(5);
+    expect(migrated.envelope.schemaVersion).toBe(6);
     expect(migrated.envelope.saveId).toBe('legacy-v4-building');
     expect(migrated.state.player).toEqual(base.player);
     expect('interiorId' in migrated.state.player).toBe(false);

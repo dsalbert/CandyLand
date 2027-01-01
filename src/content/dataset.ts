@@ -89,6 +89,15 @@ export const gameContentDataset: ContentDataset = {
       confiscateCandyPercent: 50,
       heatAfterBooking: 25,
     },
+    court: {
+      rounds: 3,
+      persuasionToDismiss: 4,
+      persuasionToReduce: 2,
+      argumentTimeCostMinutes: 10,
+      bailReductionPercent: 50,
+      bailIncreasePercent: 25,
+      extraSentenceDays: 1,
+    },
     charity: {
       moneyPerHeatPoint: 1,
       moneyPerReputationPoint: 5,
@@ -366,6 +375,35 @@ export const gameContentDataset: ContentDataset = {
       candyId: itemId('salted-caramel'),
       unitCost: 3,
       maxStock: 30,
+    },
+  ],
+  trialApproaches: [
+    {
+      id: 'calm-testimony',
+      name: 'Calm Testimony',
+      description:
+        'Give a measured, plain-spoken account of the night in question.',
+      successChance: 0.75,
+      reputationSuccessBonus: 0,
+      persuasionPoints: 1,
+    },
+    {
+      id: 'character-witness',
+      name: 'Character Witness',
+      description:
+        'Call on your standing in the city to vouch for your conduct.',
+      successChance: 0.45,
+      reputationSuccessBonus: 0.4,
+      persuasionPoints: 1,
+    },
+    {
+      id: 'procedural-motion',
+      name: 'Procedural Motion',
+      description:
+        'Challenge the paperwork with a technical motion that could sway the judge.',
+      successChance: 0.35,
+      reputationSuccessBonus: 0.1,
+      persuasionPoints: 2,
     },
   ],
   cityObjects: [

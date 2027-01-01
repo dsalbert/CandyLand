@@ -649,7 +649,7 @@ describe('charity, police, and run-summary selectors', () => {
 
     const jailed = mutateState(state, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
       delete draft.police.encounterId;
       draft.stats.salesCompleted = 2;
       draft.stats.salesRejected = 1;

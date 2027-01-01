@@ -13,6 +13,7 @@ import {
   migrateV2ToV3,
   migrateV3ToV4,
   migrateV4ToV5,
+  migrateV5ToV6,
   npcId,
   parseEnvelope,
   serializeEnvelope,
@@ -336,7 +337,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     const jailed = mutateState(playing, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     for (const blocked of [encounter, jailed]) {
       await expect(manager.save('slot-1', blocked)).rejects.toMatchObject({
@@ -380,6 +381,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     migrations.register(2, migrateV2ToV3);
     migrations.register(3, migrateV3ToV4);
     migrations.register(4, migrateV4ToV5);
+    migrations.register(5, migrateV5ToV6);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const listed = await manager.listSlots();
     expect(listed[0]).toMatchObject({
@@ -413,7 +415,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     });
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(1);
-    expect(loaded.envelope.schemaVersion).toBe(5);
+    expect(loaded.envelope.schemaVersion).toBe(6);
     expect(loaded.envelope.saveId).toBe('save-legacy-v1');
     expect(loaded.envelope.contentVersion).toBe('1.0.0');
     expect(loaded.state.districts).toEqual({
@@ -469,10 +471,11 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     migrations.register(2, migrateV2ToV3);
     migrations.register(3, migrateV3ToV4);
     migrations.register(4, migrateV4ToV5);
+    migrations.register(5, migrateV5ToV6);
     const { manager } = createHarness({ content, storage, migrationRegistry: migrations });
     const loaded = await manager.load('slot-1');
     expect(seen).toEqual([content.version]);
-    expect(loaded.envelope.schemaVersion).toBe(5);
+    expect(loaded.envelope.schemaVersion).toBe(6);
   });
 
   it('rejects current-schema saves missing runtime entries or containing unknown districts', async () => {
@@ -518,11 +521,11 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     const { manager } = createHarness({ content, storage });
     const loaded = await manager.load('slot-1');
     expect(loaded.migratedFromVersion).toBe(3);
-    expect(loaded.envelope.schemaVersion).toBe(5);
+    expect(loaded.envelope.schemaVersion).toBe(6);
     expect(loaded.envelope.contentVersion).toBe('1.3.0');
     expect(loaded.envelope.saveId).toBe('save-v3-load');
     expect(loaded.state.status).toBe('jailed');
-    expect(loaded.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(loaded.state.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(loaded.state.money).toBe(75);
     expect(loaded.state.inventory).toEqual({ [itemId('sour-strawberry')]: 5 });
     expect(loaded.state.heat).toBe(25);
@@ -544,7 +547,7 @@ describe('SaveManager corruption, quota, unavailable, and status errors', () => 
     storage.setRaw('slot-3', v3PlayingRaw);
     const loadedPlaying = await manager.load('slot-3');
     expect(loadedPlaying.migratedFromVersion).toBe(3);
-    expect(loadedPlaying.envelope.schemaVersion).toBe(5);
+    expect(loadedPlaying.envelope.schemaVersion).toBe(6);
     expect(loadedPlaying.envelope.contentVersion).toBe('1.3.0');
     expect(loadedPlaying.envelope.saveId).toBe('save-v3-playing-load');
     expect(loadedPlaying.state).toEqual(v3Playing);

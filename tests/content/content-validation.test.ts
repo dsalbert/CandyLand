@@ -30,10 +30,10 @@ function expectIssue(dataset: ContentDataset, pattern: RegExp): void {
 describe('content dataset and registry', () => {
   it('validates the shipped dataset and exposes a content version', () => {
     expect(validateContent(gameContentDataset)).toEqual([]);
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CONTENT_VERSION).toBe('1.7.0');
     const registry = createGameContentRegistry();
     expect(registry.version).toBe(CONTENT_VERSION);
-    expect(registry.version).toBe('1.6.0');
+    expect(registry.version).toBe('1.7.0');
     expect(registry.version.length).toBeGreaterThan(0);
     expect(registry.getCandy(itemId('sour-strawberry'))).toMatchObject({
       basePrice: 7,
@@ -187,6 +187,48 @@ describe('content dataset and registry', () => {
       confiscateCandyPercent: 50,
       heatAfterBooking: 25,
     });
+    expect(registry.balance.court).toEqual({
+      rounds: 3,
+      persuasionToDismiss: 4,
+      persuasionToReduce: 2,
+      argumentTimeCostMinutes: 10,
+      bailReductionPercent: 50,
+      bailIncreasePercent: 25,
+      extraSentenceDays: 1,
+    });
+    expect(
+      registry.listTrialApproaches().map((approach) => ({
+        id: approach.id,
+        successChance: approach.successChance,
+        reputationSuccessBonus: approach.reputationSuccessBonus,
+        persuasionPoints: approach.persuasionPoints,
+      })),
+    ).toEqual([
+      {
+        id: 'calm-testimony',
+        successChance: 0.75,
+        reputationSuccessBonus: 0,
+        persuasionPoints: 1,
+      },
+      {
+        id: 'character-witness',
+        successChance: 0.45,
+        reputationSuccessBonus: 0.4,
+        persuasionPoints: 1,
+      },
+      {
+        id: 'procedural-motion',
+        successChance: 0.35,
+        reputationSuccessBonus: 0.1,
+        persuasionPoints: 2,
+      },
+    ]);
+    expect(registry.hasTrialApproach('calm-testimony')).toBe(true);
+    expect(registry.hasTrialApproach('ghost-approach')).toBe(false);
+    expect(registry.getTrialApproach('character-witness')).toMatchObject({
+      name: 'Character Witness',
+      description: expect.stringContaining('standing'),
+    });
     expect(registry.balance.charity).toEqual({
       moneyPerHeatPoint: 1,
       moneyPerReputationPoint: 5,
@@ -201,6 +243,56 @@ describe('content dataset and registry', () => {
       candyId: 'sour-strawberry',
       candyQuantity: 10,
     });
+  });
+
+  it('validates court balance defaults and rejects invalid court balance fields', () => {
+    const invalidCases: Array<[string, (dataset: ContentDataset) => void, RegExp]> = [
+      ['zero rounds', (dataset) => { dataset.balance.court.rounds = 0; }, /balance\.court\.rounds/],
+      ['fractional rounds', (dataset) => { dataset.balance.court.rounds = 1.5; }, /balance\.court\.rounds/],
+      ['zero dismiss threshold', (dataset) => { dataset.balance.court.persuasionToDismiss = 0; }, /balance\.court\.persuasionToDismiss/],
+      ['zero reduce threshold', (dataset) => { dataset.balance.court.persuasionToReduce = 0; }, /balance\.court\.persuasionToReduce/],
+      ['inverted thresholds', (dataset) => { dataset.balance.court.persuasionToReduce = 4; }, /persuasionToReduce.*persuasionToDismiss/],
+      ['negative argument time', (dataset) => { dataset.balance.court.argumentTimeCostMinutes = -1; }, /balance\.court\.argumentTimeCostMinutes/],
+      ['fractional argument time', (dataset) => { dataset.balance.court.argumentTimeCostMinutes = 1.5; }, /balance\.court\.argumentTimeCostMinutes/],
+      ['reduction percent above 100', (dataset) => { dataset.balance.court.bailReductionPercent = 101; }, /balance\.court\.bailReductionPercent/],
+      ['negative increase percent', (dataset) => { dataset.balance.court.bailIncreasePercent = -1; }, /balance\.court\.bailIncreasePercent/],
+      ['negative extra days', (dataset) => { dataset.balance.court.extraSentenceDays = -1; }, /balance\.court\.extraSentenceDays/],
+      ['fractional extra days', (dataset) => { dataset.balance.court.extraSentenceDays = 0.5; }, /balance\.court\.extraSentenceDays/],
+      ['missing court config', (dataset) => { (dataset.balance as unknown as Record<string, unknown>).court = undefined; }, /balance\.court/],
+    ];
+    for (const [label, mutate, pattern] of invalidCases) {
+      const dataset = cloneDataset();
+      mutate(dataset);
+      expectIssue(dataset, pattern);
+      expect(issuesOf(dataset).join('\n'), label).toMatch(pattern);
+    }
+
+    const reachable = cloneDataset();
+    expect(issuesOf(reachable)).toEqual([]);
+  });
+
+  it('validates trial approach definitions and reachable persuasion pool', () => {
+    const invalidCases: Array<[string, (dataset: ContentDataset) => void, RegExp]> = [
+      ['empty id', (dataset) => { dataset.trialApproaches[0]!.id = ''; }, /trialApproaches.*id/],
+      ['duplicate id', (dataset) => { dataset.trialApproaches[1]!.id = dataset.trialApproaches[0]!.id; }, /Duplicate trial approach id 'calm-testimony'/],
+      ['empty name', (dataset) => { dataset.trialApproaches[0]!.name = ''; }, /trialApproaches\[0\]\.name/],
+      ['empty description', (dataset) => { dataset.trialApproaches[0]!.description = ''; }, /trialApproaches\[0\]\.description/],
+      ['nonfinite chance', (dataset) => { dataset.trialApproaches[0]!.successChance = Number.NaN; }, /successChance.*finite/],
+      ['chance above one', (dataset) => { dataset.trialApproaches[0]!.successChance = 1.1; }, /successChance.*<= 1/],
+      ['negative bonus', (dataset) => { dataset.trialApproaches[0]!.reputationSuccessBonus = -0.1; }, /reputationSuccessBonus.*>= 0/],
+      ['nonfinite bonus', (dataset) => { dataset.trialApproaches[0]!.reputationSuccessBonus = Number.POSITIVE_INFINITY; }, /reputationSuccessBonus.*finite/],
+      ['zero persuasion points', (dataset) => { dataset.trialApproaches[0]!.persuasionPoints = 0; }, /persuasionPoints.*>= 1/],
+      ['fractional persuasion points', (dataset) => { dataset.trialApproaches[0]!.persuasionPoints = 1.5; }, /persuasionPoints.*integer/],
+      ['too few approaches', (dataset) => { dataset.trialApproaches = dataset.trialApproaches.slice(0, 2); }, /at least court\.rounds \(3\) approaches/],
+      ['empty approaches', (dataset) => { dataset.trialApproaches = []; }, /at least court\.rounds \(3\) approaches/],
+      ['unreachable dismissal', (dataset) => { dataset.balance.court.persuasionToDismiss = 5; }, /top 3 trial approaches total 4 persuasion, below court\.persuasionToDismiss \(5\)/],
+      ['non-array approaches', (dataset) => { (dataset as unknown as Record<string, unknown>).trialApproaches = 'bad'; }, /trialApproaches must be an array/],
+    ];
+    for (const [label, mutate, pattern] of invalidCases) {
+      const dataset = cloneDataset();
+      mutate(dataset);
+      expect(issuesOf(dataset).join('\n'), label).toMatch(pattern);
+    }
   });
 
   it('supports consumable items and rejects the reserved key kind', () => {

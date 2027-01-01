@@ -12,7 +12,8 @@ export type ModalKind =
   | 'cityObject'
   | 'bribe'
   | 'policeEncounter'
-  | 'jail';
+  | 'jail'
+  | 'court';
 
 export interface ModalEntry {
   id: string;

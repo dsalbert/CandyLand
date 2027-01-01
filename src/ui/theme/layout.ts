@@ -47,3 +47,54 @@ export function isWithinCanvas(rect: Rect, width = GAME_WIDTH, height = GAME_HEI
     rect.y + rect.height <= height
   );
 }
+
+export const JAIL_SCREEN_PANEL: Rect = {
+  x: 64,
+  y: 12,
+  width: 512,
+  height: 336,
+};
+
+const JAIL_INNER_X = JAIL_SCREEN_PANEL.x + 16;
+const JAIL_BUTTON_WIDTH = 224;
+
+/** Top-left rects for the five Jail-screen actions within the 640x360 canvas. */
+export const JAIL_SCREEN_BUTTON_RECTS = {
+  payBail: {
+    x: JAIL_INNER_X,
+    y: JAIL_SCREEN_PANEL.y + 180,
+    width: JAIL_BUTTON_WIDTH,
+    height: 24,
+  },
+  serveTime: {
+    x: JAIL_INNER_X + 240,
+    y: JAIL_SCREEN_PANEL.y + 180,
+    width: JAIL_BUTTON_WIDTH,
+    height: 24,
+  },
+  requestTrial: {
+    x: JAIL_INNER_X,
+    y: JAIL_SCREEN_PANEL.y + 214,
+    width: JAIL_BUTTON_WIDTH * 2 + 16,
+    height: 24,
+  },
+  loadGame: {
+    x: JAIL_INNER_X,
+    y: JAIL_SCREEN_PANEL.y + 248,
+    width: JAIL_BUTTON_WIDTH,
+    height: 24,
+  },
+  newGame: {
+    x: JAIL_INNER_X + 240,
+    y: JAIL_SCREEN_PANEL.y + 248,
+    width: JAIL_BUTTON_WIDTH,
+    height: 24,
+  },
+} as const satisfies Record<string, Rect>;
+
+export const COURT_SCREEN_PANEL: Rect = {
+  x: 44,
+  y: 8,
+  width: 552,
+  height: 344,
+};

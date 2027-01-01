@@ -201,7 +201,7 @@ describe('headless gameplay integration flows', () => {
     const bribe = await session.dispatch({ type: 'OFFER_BRIBE' });
     expect(bribe.error).toBeUndefined();
     expect(bribe.state.status).toBe('jailed');
-    expect(bribe.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(bribe.state.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(bribe.state.money).toBe(
       sale.state.money - Math.floor((sale.state.money * 25) / 100),
     );
@@ -242,7 +242,7 @@ describe('headless gameplay integration flows', () => {
     const arrest = await session.dispatch({ type: 'ACCEPT_ARREST' });
     expect(arrest.error).toBeUndefined();
     expect(arrest.state.status).toBe('jailed');
-    expect(arrest.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(arrest.state.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(arrest.state.money).toBe(
       snapshot.money - Math.floor((snapshot.money * 25) / 100),
     );

@@ -133,7 +133,7 @@ describe('ENTER_BUILDING and EXIT_BUILDING', () => {
     });
     const jailed = mutateState(outside, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
 
     const cases: Array<{
@@ -311,7 +311,7 @@ describe('schema v4 -> v5 interior migration', () => {
     expect(legacy).toEqual(original);
 
     const viaRegistry = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(viaRegistry.schemaVersion).toBe(5);
+    expect(viaRegistry.schemaVersion).toBe(6);
     expect(viaRegistry.state).toEqual(state);
   });
 
@@ -325,7 +325,7 @@ describe('schema v4 -> v5 interior migration', () => {
       }),
     } as unknown as RawSaveEnvelope;
     const migrated = defaultMigrationRegistry.migrate(envelope, { content });
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect((migrated.state as GameState).player).toMatchObject({
       interiorId: 'downtown-sweet-spot',
       x: 88,

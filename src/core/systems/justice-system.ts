@@ -55,7 +55,7 @@ export function enterJail(
   state.status = 'jailed';
   const releaseDay = state.clock.day + jailBalance.sentenceDays;
   const bailAmount = jailBalance.bailCost;
-  state.jail = { releaseDay, bailAmount };
+  state.jail = { releaseDay, bailAmount, trialUsed: false };
 
   const previousMoney = state.money;
   const moneyConfiscated = Math.floor(

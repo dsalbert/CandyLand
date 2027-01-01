@@ -42,7 +42,7 @@ function objectMarker(map: TiledMapContract, contentId: string): MapObjectContra
 
 describe('shipped interactive city objects', () => {
   it('defines eight objects with district membership and registry accessors', () => {
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CONTENT_VERSION).toBe('1.7.0');
     expect(validateContent(gameContentDataset)).toEqual([]);
     const content = createGameContentRegistry();
     expect(content.listCityObjects().map((object) => object.id)).toEqual([

@@ -476,6 +476,77 @@ function validateBalance(dataset: ContentDataset, push: PushIssue): void {
     );
   }
 
+  const court = balance.court as Partial<BalanceConfig['court']> | undefined;
+  if (!isRecord(court)) {
+    push('balance.court', 'Court configuration must be an object.');
+  } else {
+    checkNumberRange(court.rounds, 'balance.court.rounds', 'court.rounds', 1, undefined, true, push);
+    checkNumberRange(
+      court.persuasionToDismiss,
+      'balance.court.persuasionToDismiss',
+      'court.persuasionToDismiss',
+      1,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      court.persuasionToReduce,
+      'balance.court.persuasionToReduce',
+      'court.persuasionToReduce',
+      1,
+      undefined,
+      true,
+      push,
+    );
+    if (
+      isInteger(court.persuasionToDismiss) &&
+      isInteger(court.persuasionToReduce) &&
+      court.persuasionToReduce >= court.persuasionToDismiss
+    ) {
+      push(
+        'balance.court.persuasionToReduce',
+        'court.persuasionToReduce must be < court.persuasionToDismiss.',
+      );
+    }
+    checkNumberRange(
+      court.argumentTimeCostMinutes,
+      'balance.court.argumentTimeCostMinutes',
+      'court.argumentTimeCostMinutes',
+      0,
+      undefined,
+      true,
+      push,
+    );
+    checkNumberRange(
+      court.bailReductionPercent,
+      'balance.court.bailReductionPercent',
+      'court.bailReductionPercent',
+      0,
+      100,
+      true,
+      push,
+    );
+    checkNumberRange(
+      court.bailIncreasePercent,
+      'balance.court.bailIncreasePercent',
+      'court.bailIncreasePercent',
+      0,
+      100,
+      true,
+      push,
+    );
+    checkNumberRange(
+      court.extraSentenceDays,
+      'balance.court.extraSentenceDays',
+      'court.extraSentenceDays',
+      0,
+      undefined,
+      true,
+      push,
+    );
+  }
+
   const charity = balance.charity as Partial<BalanceConfig['charity']> | undefined;
   if (!isRecord(charity)) {
     push('balance.charity', 'Charity configuration must be an object.');
@@ -549,6 +620,12 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
   if (!Array.isArray(dataset.charities)) push('charities', 'charities must be an array.');
   const suppliers = Array.isArray(dataset.suppliers) ? dataset.suppliers : [];
   if (!Array.isArray(dataset.suppliers)) push('suppliers', 'suppliers must be an array.');
+  const trialApproaches = Array.isArray(dataset.trialApproaches)
+    ? dataset.trialApproaches
+    : [];
+  if (!Array.isArray(dataset.trialApproaches)) {
+    push('trialApproaches', 'trialApproaches must be an array.');
+  }
   const cityObjects = Array.isArray(dataset.cityObjects) ? dataset.cityObjects : [];
   if (!Array.isArray(dataset.cityObjects)) push('cityObjects', 'cityObjects must be an array.');
   const buildings = Array.isArray(dataset.buildings) ? dataset.buildings : [];
@@ -737,6 +814,95 @@ export function validateContent(dataset: ContentDataset): ContentValidationIssue
     }
     checkNumberRange(supplier.unitCost, `${path}.unitCost`, 'Supplier unitCost', 1, undefined, true, push);
     checkNumberRange(supplier.maxStock, `${path}.maxStock`, 'Supplier maxStock', 1, undefined, true, push);
+  }
+
+  validateUniqueIds(trialApproaches, 'trialApproaches', 'trial approach', push);
+  const approachPoints: number[] = [];
+  let allApproachesValid = true;
+  for (let index = 0; index < trialApproaches.length; index += 1) {
+    const approach = trialApproaches[index];
+    const path = `trialApproaches[${index}]`;
+    if (!isRecord(approach)) {
+      push(path, 'Trial approach must be an object.');
+      allApproachesValid = false;
+      continue;
+    }
+    const label = nonEmptyString(approach.id) ? `'${approach.id}'` : `#${index}`;
+    checkString(approach.id, `${path}.id`, 'Trial approach id', push);
+    checkString(approach.name, `${path}.name`, 'Trial approach name', push);
+    checkString(
+      approach.description,
+      `${path}.description`,
+      'Trial approach description',
+      push,
+    );
+    checkNumberRange(
+      approach.successChance,
+      `${path}.successChance`,
+      `Trial approach ${label} successChance`,
+      0,
+      1,
+      false,
+      push,
+    );
+    checkNumberRange(
+      approach.reputationSuccessBonus,
+      `${path}.reputationSuccessBonus`,
+      `Trial approach ${label} reputationSuccessBonus`,
+      0,
+      undefined,
+      false,
+      push,
+    );
+    checkNumberRange(
+      approach.persuasionPoints,
+      `${path}.persuasionPoints`,
+      `Trial approach ${label} persuasionPoints`,
+      1,
+      undefined,
+      true,
+      push,
+    );
+    if (
+      isInteger(approach.persuasionPoints) &&
+      approach.persuasionPoints >= 1
+    ) {
+      approachPoints.push(approach.persuasionPoints);
+    } else {
+      allApproachesValid = false;
+    }
+  }
+  const courtConfig =
+    isRecord(dataset.balance) && isRecord(dataset.balance.court)
+      ? dataset.balance.court
+      : undefined;
+  if (
+    courtConfig &&
+    isInteger(courtConfig.rounds) &&
+    courtConfig.rounds >= 1
+  ) {
+    if (trialApproaches.length < courtConfig.rounds) {
+      push(
+        'trialApproaches',
+        `trialApproaches must contain at least court.rounds (${courtConfig.rounds}) approaches.`,
+      );
+    }
+    if (
+      allApproachesValid &&
+      isInteger(courtConfig.persuasionToDismiss) &&
+      trialApproaches.length >= courtConfig.rounds
+    ) {
+      const topRoundsPoints = [...approachPoints]
+        .sort((a, b) => b - a)
+        .slice(0, courtConfig.rounds)
+        .reduce((sum, points) => sum + points, 0);
+      if (topRoundsPoints < courtConfig.persuasionToDismiss) {
+        push(
+          'trialApproaches',
+          `The top ${courtConfig.rounds} trial approaches total ${topRoundsPoints} persuasion, below court.persuasionToDismiss (${courtConfig.persuasionToDismiss}).`,
+        );
+      }
+    }
   }
 
   validateUniqueIds(cityObjects, 'cityObjects', 'city object', push);

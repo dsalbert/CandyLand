@@ -46,6 +46,21 @@ export interface JailRuntimeState {
   releaseDay: number;
   /** Nonnegative integer bail amount set at booking (defaults to jail.bailCost). */
   bailAmount: number;
+  /** Whether the one-time trial for this booking has already been resolved. */
+  trialUsed: boolean;
+}
+
+export interface TrialRuntimeState {
+  /** Current argument round, starting at 1 and at most court.rounds. */
+  round: number;
+  /** Persuasion accumulated from successful arguments. */
+  persuasion: number;
+  /** Trial approach IDs already presented in this trial. */
+  usedApproachIds: string[];
+  /** Original jail release day carried into the trial. */
+  releaseDay: number;
+  /** Original bail amount carried into the trial. */
+  bailAmount: number;
 }
 
 export interface GameFlags {
@@ -83,6 +98,8 @@ export interface GameState {
   police: PoliceState;
   /** Present if and only if status is `jailed`. */
   jail?: JailRuntimeState;
+  /** Present if and only if status is `court`. */
+  trial?: TrialRuntimeState;
   flags: GameFlags;
   stats: GameStats;
 }
@@ -116,6 +133,9 @@ export function cloneGameState(state: GameState): GameState {
     channels,
     police: { ...state.police },
     ...(state.jail !== undefined ? { jail: { ...state.jail } } : {}),
+    ...(state.trial !== undefined
+      ? { trial: { ...state.trial, usedApproachIds: [...state.trial.usedApproachIds] } }
+      : {}),
     flags: { ...state.flags },
     stats: { ...state.stats },
   };

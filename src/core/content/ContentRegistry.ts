@@ -13,6 +13,7 @@ import type {
   SkillDefinition,
   SupplierDefinition,
   TiledMapContract,
+  TrialApproachDefinition,
   MapLayerContract,
 } from '@core/content/content-schemas';
 import type {
@@ -50,6 +51,7 @@ export class ContentRegistry {
   private readonly dialogueTreesById: ReadonlyMap<DialogueTreeId, DialogueTreeDefinition>;
   private readonly charitiesById: ReadonlyMap<InteractionId, CharityDefinition>;
   private readonly suppliersById: ReadonlyMap<InteractionId, SupplierDefinition>;
+  private readonly trialApproachesById: ReadonlyMap<string, TrialApproachDefinition>;
   private readonly cityObjectsById: ReadonlyMap<CityObjectId, CityObjectDefinition>;
   private readonly buildingsById: ReadonlyMap<BuildingId, BuildingDefinition>;
   private readonly collisionByTilemapKey: ReadonlyMap<string, CollisionGrid>;
@@ -69,6 +71,9 @@ export class ContentRegistry {
     );
     this.charitiesById = new Map(dataset.charities.map((charity) => [charity.id, charity]));
     this.suppliersById = new Map(dataset.suppliers.map((supplier) => [supplier.id, supplier]));
+    this.trialApproachesById = new Map(
+      dataset.trialApproaches.map((approach) => [approach.id, approach]),
+    );
     this.cityObjectsById = new Map(
       dataset.cityObjects.map((cityObject) => [cityObject.id, cityObject]),
     );
@@ -148,6 +153,12 @@ export class ContentRegistry {
     return value;
   }
 
+  getTrialApproach(id: string): TrialApproachDefinition {
+    const value = this.trialApproachesById.get(id);
+    if (!value) throw new ContentNotFoundError('trial approach', id);
+    return value;
+  }
+
   getCityObject(id: CityObjectId): CityObjectDefinition {
     const value = this.cityObjectsById.get(id);
     if (!value) throw new ContentNotFoundError('city object', id);
@@ -193,6 +204,10 @@ export class ContentRegistry {
     return this.suppliersById.has(id as InteractionId);
   }
 
+  hasTrialApproach(id: string): boolean {
+    return this.trialApproachesById.has(id);
+  }
+
   hasCityObject(id: string): boolean {
     return this.cityObjectsById.has(id as CityObjectId);
   }
@@ -231,6 +246,10 @@ export class ContentRegistry {
 
   listSuppliers(): readonly SupplierDefinition[] {
     return [...this.suppliersById.values()];
+  }
+
+  listTrialApproaches(): readonly TrialApproachDefinition[] {
+    return [...this.trialApproachesById.values()];
   }
 
   listCityObjects(): readonly CityObjectDefinition[] {

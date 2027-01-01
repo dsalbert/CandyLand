@@ -297,7 +297,7 @@ describe('LEARN_SKILL', () => {
       {
         state: mutateState(base, (draft) => {
           draft.status = 'jailed';
-          draft.jail = { releaseDay: 2, bailAmount: 100 };
+          draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
         }),
         command: learn(smoothTalker),
         code: 'INVALID_STATUS',
@@ -320,7 +320,7 @@ describe('LEARN_SKILL', () => {
         if (status === 'policeEncounter') {
           draft.police.encounterId = 'encounter-1';
         } else {
-          draft.jail = { releaseDay: 2, bailAmount: 100 };
+          draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
         }
       });
       const snapshot = JSON.parse(JSON.stringify(nonPlaying));

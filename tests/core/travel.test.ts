@@ -153,7 +153,7 @@ describe('TRAVEL_TO_DISTRICT', () => {
     });
     const jailed = mutateState(base, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     const cases: Array<{ state: GameState; command: Command }> = [
       { state: base, command: { type: 'TRAVEL_TO_DISTRICT', districtId: downtown } },
@@ -186,7 +186,7 @@ describe('TRAVEL_TO_DISTRICT', () => {
         if (status === 'policeEncounter') {
           draft.police = { encounterId: 'encounter-1', nextEncounterSeq: 2 };
         } else {
-          draft.jail = { releaseDay: 2, bailAmount: 100 };
+          draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
         }
       });
       const snapshot = JSON.parse(JSON.stringify(state));

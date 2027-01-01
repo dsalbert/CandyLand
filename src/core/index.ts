@@ -36,6 +36,7 @@ export * from '@core/systems/restock-system';
 export * from '@core/systems/charity-system';
 export * from '@core/systems/police-system';
 export * from '@core/systems/justice-system';
+export * from '@core/systems/court-system';
 export * from '@core/systems/travel-system';
 export * from '@core/systems/building-system';
 export * from '@core/save/errors';
