@@ -110,7 +110,7 @@ test.describe('Enterable buildings browser flows', () => {
       y: 56,
       facing: 'up',
     });
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CONTENT_VERSION).toBe('1.7.0');
 
     // Existing pause/modal input behavior remains active inside buildings.
     await openPause(page);

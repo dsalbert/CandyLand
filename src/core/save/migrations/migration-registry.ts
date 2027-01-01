@@ -214,6 +214,28 @@ export function migrateV4ToV5(envelope: RawSaveEnvelope): RawSaveEnvelope {
   };
 }
 
+/**
+ * Schema 5 -> 6: record trial eligibility for existing jail bookings. Jailed
+ * states receive `trialUsed: false` when the flag is missing; all other state,
+ * progress, RNG, metadata, and unknown entries are preserved. Malformed fields
+ * are left for post-migration validation to reject.
+ */
+export function migrateV5ToV6(envelope: RawSaveEnvelope): RawSaveEnvelope {
+  const state = isRecord(envelope.state) ? { ...envelope.state } : envelope.state;
+  if (isRecord(state) && state.status === 'jailed' && isRecord(state.jail)) {
+    const jail = { ...state.jail };
+    if (!Object.prototype.hasOwnProperty.call(jail, 'trialUsed')) {
+      jail.trialUsed = false;
+    }
+    state.jail = jail;
+  }
+  return {
+    ...envelope,
+    schemaVersion: 6,
+    state,
+  };
+}
+
 export class MigrationRegistry {
   private readonly migrations = new Map<number, EnvelopeMigration>();
 
@@ -282,6 +304,7 @@ export function createDefaultMigrationRegistry(): MigrationRegistry {
   registry.register(2, migrateV2ToV3);
   registry.register(3, migrateV3ToV4);
   registry.register(4, migrateV4ToV5);
+  registry.register(5, migrateV5ToV6);
   return registry;
 }
 

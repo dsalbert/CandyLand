@@ -40,7 +40,7 @@ async function loadJailedFixture(
     state.clock = { day: 1, minutes: 480 };
     state.heat = 25;
     state.money = 150;
-    state.jail = { releaseDay: 2, bailAmount: 100 };
+    state.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     delete state.police.encounterId;
     mutate(state);
   });
@@ -274,18 +274,20 @@ test.describe('Jail screen flows', () => {
   }) => {
     const jailed = await loadJailedFixture(page, () => undefined);
     expect(jailed.status).toBe('jailed');
-    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
 
     const jailSnap = await snapshot(page);
     const ui = jailSnap.uiText;
     expect(ui).toContain('Pay Bail');
     expect(ui).toContain('Serve Time');
+    expect(ui).toContain('Request Trial');
     expect(ui).toContain('Load Game');
     expect(ui).toContain('New Game');
     expect(ui).toContain('$100');
     expect(ui).toContain('Day 2');
     expect(hasEnabledControl(jailSnap, /pay.?bail/i)).toBe(true);
     expect(hasEnabledControl(jailSnap, /serve.?time/i)).toBe(true);
+    expect(hasEnabledControl(jailSnap, /request.?trial/i)).toBe(true);
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(180);

@@ -140,6 +140,33 @@ export interface JailBookedEvent {
   message: string;
 }
 
+export interface TrialRequestedEvent {
+  type: 'TrialRequested';
+  releaseDay: number;
+  bailAmount: number;
+  rounds: number;
+}
+
+export interface TrialArgumentPresentedEvent {
+  type: 'TrialArgumentPresented';
+  approachId: string;
+  success: boolean;
+  persuasionGained: number;
+  persuasion: number;
+  chance: number;
+}
+
+export type TrialVerdict = 'dismissed' | 'reduced' | 'upheld' | 'contempt';
+
+export interface TrialVerdictReachedEvent {
+  type: 'TrialVerdictReached';
+  verdict: TrialVerdict;
+  persuasion: number;
+  releaseDay?: number;
+  bailAmount?: number;
+  message: string;
+}
+
 export interface BailPaidEvent {
   type: 'BailPaid';
   amount: number;
@@ -263,6 +290,9 @@ export type GameEvent =
   | ProactiveBribeAcceptedEvent
   | ProactiveBribeRejectedEvent
   | JailBookedEvent
+  | TrialRequestedEvent
+  | TrialArgumentPresentedEvent
+  | TrialVerdictReachedEvent
   | BailPaidEvent
   | JailTimeServedEvent
   | CharityDonatedEvent

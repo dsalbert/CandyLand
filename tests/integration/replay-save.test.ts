@@ -7,6 +7,7 @@ import {
   interactionId,
   itemId,
   npcId,
+  serializeEnvelope,
   skillId,
   transition,
   type Command,
@@ -18,7 +19,10 @@ import {
   FakeClock,
   SequenceIdGenerator,
   createTestRegistry,
+  createTestState,
   findSeed,
+  makeEnvelope,
+  mutateState,
 } from '../helpers/fixtures';
 
 const candy = itemId('sour-strawberry');
@@ -307,6 +311,60 @@ describe('save continuation determinism', () => {
     );
     expect(replayState.player.skills[smoothTalker]).toBe(1);
     expect(replayState.player.skills[coldReader]).toBe(1);
+  });
+
+  it('replays a court trial deterministically from a stored jailed save and preserves the raw save', async () => {
+    const content = createTestRegistry();
+    const seed = findSeed(
+      (rolls) =>
+        rolls[0]! < 0.75 && rolls[1]! < 0.45 && rolls[2]! < 0.35,
+      3,
+      'trial-replay',
+    );
+    const prepared = mutateState(createTestState(seed, content), (draft) => {
+      draft.status = 'jailed';
+      draft.clock = { day: 1, minutes: 480 };
+      draft.money = 150;
+      draft.heat = 10;
+      draft.reputation = 0;
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
+      delete draft.police.encounterId;
+    });
+    const commands: Command[] = [
+      { type: 'REQUEST_TRIAL' },
+      { type: 'PRESENT_ARGUMENT', approachId: 'calm-testimony' },
+      { type: 'PRESENT_ARGUMENT', approachId: 'character-witness' },
+      { type: 'PRESENT_ARGUMENT', approachId: 'procedural-motion' },
+    ];
+
+    const pureEvents: GameEvent[] = [];
+    let pureState = JSON.parse(JSON.stringify(prepared)) as GameState;
+    for (const command of commands) {
+      const result = transition(pureState, command, { content });
+      expect(result.error, command.type).toBeUndefined();
+      pureState = result.state;
+      pureEvents.push(...result.events);
+    }
+    expect(pureState.status).toBe('playing');
+    expect(pureState.trial).toBeUndefined();
+
+    const storage = new InMemorySaveStorage();
+    const raw = serializeEnvelope(makeEnvelope(prepared, { slotId: 'slot-1' }));
+    storage.setRaw('slot-1', raw);
+    const loadedSession = createSession(storage).session;
+    const loaded = await loadedSession.load('slot-1');
+    expect(loaded.state).toEqual(prepared);
+
+    const replayEvents: GameEvent[] = [];
+    for (const command of commands) {
+      const result = await loadedSession.dispatch(command);
+      expect(result.error, command.type).toBeUndefined();
+      replayEvents.push(...result.events);
+    }
+    expect(loadedSession.getState()).toEqual(pureState);
+    expect(loadedSession.getState().rng).toEqual(pureState.rng);
+    expect(replayEvents).toEqual(pureEvents);
+    expect(storage.getRaw('slot-1')).toBe(raw);
   });
 
   it('throws no error during stored envelope round-trip and preserves deterministic fields', async () => {

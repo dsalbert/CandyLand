@@ -2,6 +2,10 @@ import Phaser from 'phaser';
 import type { ContentRegistry } from '@core/content/ContentRegistry';
 import type { GameState } from '@core/state/GameState';
 import { COLORS } from '../theme/colors';
+import {
+  JAIL_SCREEN_BUTTON_RECTS,
+  JAIL_SCREEN_PANEL,
+} from '../theme/layout';
 import { wrapTextLimited } from '../text';
 import { Button } from '../widgets/Button';
 import { Label } from '../widgets/Label';
@@ -14,6 +18,7 @@ export interface JailScreenOptions {
   getState: () => GameState;
   onPayBail: () => Promise<string | undefined>;
   onServeTime: () => Promise<string | undefined>;
+  onRequestTrial: () => Promise<string | undefined>;
   onLoadGame: () => void;
   onNewGame: () => void;
 }
@@ -26,19 +31,18 @@ export class JailScreen extends ScreenBase {
   private readonly termsLabel: Label;
   private readonly eligibilityLabel: Label;
   private readonly releaseLabel: Label;
+  private readonly trialLabel: Label;
   private readonly messageLabel: Label;
   private readonly payBailButton: Button;
   private readonly serveTimeButton: Button;
+  private readonly requestTrialButton: Button;
   private submitMessage: { text: string; tint: number } | undefined;
   private submitting = false;
 
   constructor(scene: Phaser.Scene, options: JailScreenOptions) {
     super(scene);
     this.options = options;
-    const x = 64;
-    const y = 12;
-    const width = 512;
-    const height = 336;
+    const { x, y, width, height } = JAIL_SCREEN_PANEL;
     const innerX = x + 16;
     const panel = new Panel(scene, x, y, width, height, {
       fillColor: COLORS.panel,
@@ -56,16 +60,19 @@ export class JailScreen extends ScreenBase {
     this.summaryLabel = new Label(scene, innerX, y + 42, '', {
       tint: COLORS.text,
     });
-    this.termsLabel = new Label(scene, innerX, y + 88, '', {
+    this.termsLabel = new Label(scene, innerX, y + 86, '', {
       tint: COLORS.text,
     });
-    this.eligibilityLabel = new Label(scene, innerX, y + 106, '', {
+    this.eligibilityLabel = new Label(scene, innerX, y + 104, '', {
       tint: COLORS.textMuted,
     });
-    this.releaseLabel = new Label(scene, innerX, y + 124, '', {
+    this.releaseLabel = new Label(scene, innerX, y + 120, '', {
       tint: COLORS.textMuted,
     });
-    this.messageLabel = new Label(scene, innerX, y + 142, '', {
+    this.trialLabel = new Label(scene, innerX, y + 136, '', {
+      tint: COLORS.textMuted,
+    });
+    this.messageLabel = new Label(scene, innerX, y + 152, '', {
       tint: COLORS.danger,
     });
     this.addToRoot(
@@ -76,59 +83,71 @@ export class JailScreen extends ScreenBase {
       this.termsLabel,
       this.eligibilityLabel,
       this.releaseLabel,
+      this.trialLabel,
       this.messageLabel,
     );
 
-    const buttonWidth = 224;
-    this.payBailButton = new Button(scene, innerX, y + 194, {
+    this.payBailButton = new Button(scene, JAIL_SCREEN_BUTTON_RECTS.payBail.x, JAIL_SCREEN_BUTTON_RECTS.payBail.y, {
       id: 'jail-pay-bail',
       label: 'Pay Bail',
-      width: buttonWidth,
-      height: 24,
+      width: JAIL_SCREEN_BUTTON_RECTS.payBail.width,
+      height: JAIL_SCREEN_BUTTON_RECTS.payBail.height,
       kind: 'primary',
       onClick: () => {
         void this.submitPayBail();
       },
     });
-    this.serveTimeButton = new Button(scene, innerX + 240, y + 194, {
+    this.serveTimeButton = new Button(scene, JAIL_SCREEN_BUTTON_RECTS.serveTime.x, JAIL_SCREEN_BUTTON_RECTS.serveTime.y, {
       id: 'jail-serve-time',
       label: 'Serve Time',
-      width: buttonWidth,
-      height: 24,
+      width: JAIL_SCREEN_BUTTON_RECTS.serveTime.width,
+      height: JAIL_SCREEN_BUTTON_RECTS.serveTime.height,
       onClick: () => {
         void this.submitServeTime();
       },
     });
-    const load = new Button(scene, innerX, y + 228, {
+    this.requestTrialButton = new Button(scene, JAIL_SCREEN_BUTTON_RECTS.requestTrial.x, JAIL_SCREEN_BUTTON_RECTS.requestTrial.y, {
+      id: 'jail-request-trial',
+      label: 'Request Trial',
+      width: JAIL_SCREEN_BUTTON_RECTS.requestTrial.width,
+      height: JAIL_SCREEN_BUTTON_RECTS.requestTrial.height,
+      kind: 'primary',
+      onClick: () => {
+        void this.submitRequestTrial();
+      },
+    });
+    const load = new Button(scene, JAIL_SCREEN_BUTTON_RECTS.loadGame.x, JAIL_SCREEN_BUTTON_RECTS.loadGame.y, {
       id: 'jail-load-game',
       label: 'Load Game',
-      width: buttonWidth,
-      height: 24,
+      width: JAIL_SCREEN_BUTTON_RECTS.loadGame.width,
+      height: JAIL_SCREEN_BUTTON_RECTS.loadGame.height,
       onClick: options.onLoadGame,
     });
-    const newGame = new Button(scene, innerX + 240, y + 228, {
+    const newGame = new Button(scene, JAIL_SCREEN_BUTTON_RECTS.newGame.x, JAIL_SCREEN_BUTTON_RECTS.newGame.y, {
       id: 'jail-new-game',
       label: 'New Game',
-      width: buttonWidth,
-      height: 24,
+      width: JAIL_SCREEN_BUTTON_RECTS.newGame.width,
+      height: JAIL_SCREEN_BUTTON_RECTS.newGame.height,
       onClick: options.onNewGame,
     });
     const controlsHint = new Label(
       scene,
       innerX,
-      y + 270,
+      y + 286,
       'Enter / E / Space: Select    Escape: disabled    Saving disabled',
       { tint: COLORS.textDim },
     );
     this.addToRoot(
       this.payBailButton,
       this.serveTimeButton,
+      this.requestTrialButton,
       load,
       newGame,
       controlsHint,
     );
     this.registerControl(this.payBailButton);
     this.registerControl(this.serveTimeButton);
+    this.registerControl(this.requestTrialButton);
     this.registerControl(load);
     this.registerControl(newGame);
     this.refreshView();
@@ -161,6 +180,15 @@ export class JailScreen extends ScreenBase {
     this.releaseLabel.setText(
       wrapTextLimited(this.view.releaseDayDescription, 78, 1),
     );
+    if (this.view.trialUnavailableReason) {
+      this.trialLabel.setText(
+        `Trial: ${wrapTextLimited(this.view.trialUnavailableReason, 70, 1)}`,
+      );
+      this.trialLabel.setTint(COLORS.warning);
+    } else {
+      this.trialLabel.setText('Trial: available once for this booking.');
+      this.trialLabel.setTint(COLORS.success);
+    }
     if (this.submitMessage) {
       this.messageLabel.setText(
         wrapTextLimited(this.submitMessage.text, 78, 2),
@@ -174,6 +202,9 @@ export class JailScreen extends ScreenBase {
     );
     this.serveTimeButton.setEnabled(
       this.view.canServeTime && !this.submitting,
+    );
+    this.requestTrialButton.setEnabled(
+      this.view.canRequestTrial && !this.submitting,
     );
   }
 
@@ -203,6 +234,20 @@ export class JailScreen extends ScreenBase {
     await this.submitRelease(() => this.options.onServeTime());
   }
 
+  private async submitRequestTrial(): Promise<void> {
+    if (this.submitting) return;
+    if (!this.view.canRequestTrial) {
+      this.submitMessage = {
+        text:
+          this.view.trialUnavailableReason ?? 'Requesting a trial is not available.',
+        tint: COLORS.warning,
+      };
+      this.refreshView();
+      return;
+    }
+    await this.submitRelease(() => this.options.onRequestTrial());
+  }
+
   private async submitRelease(
     action: () => Promise<string | undefined>,
   ): Promise<void> {
@@ -219,10 +264,8 @@ export class JailScreen extends ScreenBase {
       this.submitMessage = undefined;
     }
     this.refreshView();
-    if (
-      !this.payBailButton.isEnabled() &&
-      this.getFocusedControl() === this.payBailButton
-    ) {
+    const focused = this.getFocusedControl();
+    if (focused && !focused.isEnabled()) {
       this.focusFirstEnabled();
     }
   }

@@ -62,7 +62,7 @@ function mutateBuilding(
 
 describe('shipped enterable buildings and interiors', () => {
   it('defines four buildings with district membership and registry accessors', () => {
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CONTENT_VERSION).toBe('1.7.0');
     expect(validateContent(gameContentDataset)).toEqual([]);
     const content = createGameContentRegistry();
     expect(content.listBuildings().map((building) => building.id)).toEqual([

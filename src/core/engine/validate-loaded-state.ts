@@ -72,6 +72,10 @@ export function validateGameState(
   }
 
   const stateRecord = state as unknown as Record<string, unknown>;
+  const clockDay =
+    isRecord(state.clock) && isInteger(state.clock.day)
+      ? state.clock.day
+      : undefined;
   const hasJail =
     Object.prototype.hasOwnProperty.call(stateRecord, 'jail') &&
     stateRecord.jail !== undefined;
@@ -82,10 +86,6 @@ export function validateGameState(
     } else if (!isRecord(jailRaw)) {
       push('jail must be an object.');
     } else {
-      const clockDay =
-        isRecord(state.clock) && isInteger(state.clock.day)
-          ? state.clock.day
-          : undefined;
       if (
         !isInteger(jailRaw.releaseDay) ||
         jailRaw.releaseDay < 1 ||
@@ -96,9 +96,76 @@ export function validateGameState(
       if (!isInteger(jailRaw.bailAmount) || jailRaw.bailAmount < 0) {
         push('jail.bailAmount must be a nonnegative integer.');
       }
+      if (typeof jailRaw.trialUsed !== 'boolean') {
+        push('jail.trialUsed must be a boolean.');
+      }
     }
   } else if (hasJail) {
     push('jail must be absent unless status is jailed.');
+  }
+
+  const hasTrial =
+    Object.prototype.hasOwnProperty.call(stateRecord, 'trial') &&
+    stateRecord.trial !== undefined;
+  const trialRaw = stateRecord.trial;
+  if (state.status === 'court') {
+    if (!hasTrial) {
+      push('trial must be set while status is court.');
+    } else if (!isRecord(trialRaw)) {
+      push('trial must be an object.');
+    } else {
+      const rounds = content.balance.court.rounds;
+      if (
+        !isInteger(trialRaw.round) ||
+        trialRaw.round < 1 ||
+        trialRaw.round > rounds
+      ) {
+        push(`trial.round must be an integer in 1..${rounds}.`);
+      }
+      if (!isInteger(trialRaw.persuasion) || trialRaw.persuasion < 0) {
+        push('trial.persuasion must be a nonnegative integer.');
+      }
+      if (!isInteger(trialRaw.releaseDay) || trialRaw.releaseDay < 1) {
+        push('trial.releaseDay must be an integer >= 1.');
+      }
+      if (!isInteger(trialRaw.bailAmount) || trialRaw.bailAmount < 0) {
+        push('trial.bailAmount must be a nonnegative integer.');
+      }
+      if (!Array.isArray(trialRaw.usedApproachIds)) {
+        push('trial.usedApproachIds must be an array.');
+      } else {
+        const seen = new Set<string>();
+        for (let index = 0; index < trialRaw.usedApproachIds.length; index += 1) {
+          const approachId = trialRaw.usedApproachIds[index];
+          if (!isNonEmptyString(approachId)) {
+            push(
+              `trial.usedApproachIds[${index}] must be a nonempty string.`,
+            );
+          } else if (!content.hasTrialApproach(approachId)) {
+            push(
+              `trial.usedApproachIds[${index}] references unknown trial approach '${approachId}'.`,
+            );
+          } else if (seen.has(approachId)) {
+            push(
+              `trial.usedApproachIds[${index}] duplicates trial approach '${approachId}'.`,
+            );
+          } else {
+            seen.add(approachId);
+          }
+        }
+        if (
+          isInteger(trialRaw.round) &&
+          trialRaw.round >= 1 &&
+          trialRaw.usedApproachIds.length !== trialRaw.round - 1
+        ) {
+          push(
+            `trial.usedApproachIds must contain ${trialRaw.round - 1} entries for trial.round ${trialRaw.round}.`,
+          );
+        }
+      }
+    }
+  } else if (hasTrial) {
+    push('trial must be absent unless status is court.');
   }
 
   if (!isRecord(state.player)) {

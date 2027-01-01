@@ -85,6 +85,7 @@ export class Button extends Phaser.GameObjects.Container implements UiControl {
       this.updateVisual();
     });
     this.background.on('pointerdown', () => {
+      if (!this.enabled) return;
       this.requestFocus();
       this.activate();
     });

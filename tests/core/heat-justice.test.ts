@@ -71,7 +71,7 @@ function makeJailed(
     draft.clock = clock;
     draft.money = money;
     draft.heat = heat;
-    draft.jail = { releaseDay, bailAmount };
+    draft.jail = { releaseDay, bailAmount, trialUsed: false };
     delete draft.police.encounterId;
   });
 }
@@ -398,7 +398,7 @@ describe('jail booking, confiscation, bail, and serving time', () => {
     expect(result.error).toBeUndefined();
     const next = result.state;
     expect(next.status).toBe('jailed');
-    expect(next.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(next.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(next.money).toBe(75);
     expect(next.inventory[candy]).toBe(5);
     expect(next.heat).toBe(25);
@@ -541,7 +541,7 @@ describe('jail booking, confiscation, bail, and serving time', () => {
     expect(next.inventory[candy]).toBe(5);
     expect(next.heat).toBe(25);
     expect(next.status).toBe('jailed');
-    expect(next.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(next.jail).toEqual({ releaseDay: 3, bailAmount: 100, trialUsed: false });
     expect(next.rng).toEqual(rngAfterOneDraw(seed));
     expect(next.stats.bribesAttempted).toBe(1);
     expect(result.events).toEqual([
@@ -841,14 +841,14 @@ describe('loaded jail state invariants', () => {
     );
 
     const strayJail = mutateState(createTestState('stray-jail', content), (draft) => {
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     expect(validateGameState(strayJail, content).join('\n')).toMatch(
       /jail must be absent unless status is jailed/,
     );
 
     const fractionalRelease = mutateState(jailed, (draft) => {
-      draft.jail = { releaseDay: 1.5, bailAmount: 100 };
+      draft.jail = { releaseDay: 1.5, bailAmount: 100, trialUsed: false };
     });
     expect(validateGameState(fractionalRelease, content).join('\n')).toMatch(
       /jail\.releaseDay/,
@@ -856,28 +856,28 @@ describe('loaded jail state invariants', () => {
 
     const staleRelease = mutateState(jailed, (draft) => {
       draft.clock = { day: 3, minutes: 480 };
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     expect(validateGameState(staleRelease, content).join('\n')).toMatch(
       /jail\.releaseDay/,
     );
 
     const zeroRelease = mutateState(jailed, (draft) => {
-      draft.jail = { releaseDay: 0, bailAmount: 100 };
+      draft.jail = { releaseDay: 0, bailAmount: 100, trialUsed: false };
     });
     expect(validateGameState(zeroRelease, content).join('\n')).toMatch(
       /jail\.releaseDay/,
     );
 
     const negativeBail = mutateState(jailed, (draft) => {
-      draft.jail = { releaseDay: 2, bailAmount: -1 };
+      draft.jail = { releaseDay: 2, bailAmount: -1, trialUsed: false };
     });
     expect(validateGameState(negativeBail, content).join('\n')).toMatch(
       /jail\.bailAmount/,
     );
 
     const fractionalBail = mutateState(jailed, (draft) => {
-      draft.jail = { releaseDay: 2, bailAmount: 1.5 };
+      draft.jail = { releaseDay: 2, bailAmount: 1.5, trialUsed: false };
     });
     expect(validateGameState(fractionalBail, content).join('\n')).toMatch(
       /jail\.bailAmount/,

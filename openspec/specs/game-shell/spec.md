@@ -55,7 +55,7 @@ The HUD SHALL display current money, heat numeric value with its text label, in-
 
 ### Requirement: Pause and resume
 
-The pause menu SHALL provide Resume, City Map, Skills, Channels, Bribe, Save Game, Load Game, Sound/Mute toggle, and Return to Title in a nine-button layout within `640×360`. Opening pause MUST suspend world movement and resuming MUST restore it. Save Game MUST be unavailable when game status is `policeEncounter` or `jailed`.
+The pause menu SHALL provide Resume, City Map, Skills, Channels, Bribe, Save Game, Load Game, Sound/Mute toggle, and Return to Title in a nine-button layout within `640×360`. Opening pause MUST suspend world movement and resuming MUST restore it. Save Game MUST be unavailable when game status is `policeEncounter`, `jailed`, or `court`.
 
 #### Scenario: Pause and resume
 
@@ -71,13 +71,13 @@ The pause menu SHALL provide Resume, City Map, Skills, Channels, Bribe, Save Gam
 
 #### Scenario: Save unavailable outside playing
 
-- **GIVEN** the game status is `policeEncounter` or `jailed`
+- **GIVEN** the game status is `policeEncounter`, `jailed`, or `court`
 - **WHEN** the player views save actions
 - **THEN** Save Game is disabled or unavailable and no save is written
 
 ### Requirement: Modal input ownership
 
-When a dialogue, sale, inventory, supplier, save, charity, City Map, Skills, Channels, Bribe, police encounter, or Jail modal is open, the game MUST block world movement and world interaction input and route input to the top modal. Closing the active modal MUST return input to the appropriate context unless the game is jailed or paused.
+When a dialogue, sale, inventory, supplier, save, charity, City Map, Skills, Channels, Bribe, police encounter, Jail, or Court modal is open, the game MUST block world movement/interaction and route input to the top modal. Closing a non-blocking modal MUST restore input unless the game is `jailed`, `court`, or paused. `Court` SHALL be non-dismissible, replaced by Jail on a jailed verdict and closed to the world on dismissal.
 
 #### Scenario: Open a modal while moving
 
@@ -89,11 +89,17 @@ When a dialogue, sale, inventory, supplier, save, charity, City Map, Skills, Cha
 
 - **GIVEN** a non-blocking gameplay modal is open above the world
 - **WHEN** the player closes it
-- **THEN** world movement and interaction controls become active again unless the game is jailed or paused
+- **THEN** world movement and interaction controls become active again unless the game is `jailed`, `court`, or paused
+
+#### Scenario: Court modal owns input until verdict
+
+- **GIVEN** the game status is `court`
+- **WHEN** the Court screen is shown
+- **THEN** world movement and interaction input are blocked, only Court screen actions and verdict resolution change status, and the modal cannot be dismissed manually
 
 ### Requirement: Input precedence and focus safety
 
-The game SHALL route `Escape` to the top non-blocking modal or dialogue first and open Pause only when the modal stack is empty while `playing`. `Escape` MUST NOT dismiss a police encounter or Jail screen. Action keys MUST be edge-triggered with post-close suppression, handled keys MUST prevent browser defaults, and held keys MUST clear on blur, hidden visibility, and file-dialog open.
+The game SHALL route `Escape` to the top non-blocking modal or dialogue first and open Pause only when the modal stack is empty while `playing`. `Escape` MUST NOT dismiss a police encounter, Jail screen, or Court screen. Action keys MUST be edge-triggered with post-close suppression, handled keys MUST prevent browser defaults, and held keys MUST clear on blur, hidden visibility, and file-dialog open. No new global hotkey or precedence rule SHALL be added for court/trial.
 
 #### Scenario: Escape closes the top modal before pausing
 
@@ -103,9 +109,15 @@ The game SHALL route `Escape` to the top non-blocking modal or dialogue first an
 
 #### Scenario: Escape does not dismiss police encounter or jail
 
-- **GIVEN** a police encounter modal or Jail screen is active
+- **GIVEN** a police encounter modal, Jail screen, or Court screen is active
 - **WHEN** the player presses Escape
 - **THEN** the active modal or screen remains active and the pause menu does not open
+
+#### Scenario: Escape does not dismiss the Court screen
+
+- **GIVEN** the game status is `court` with the Court screen open
+- **WHEN** the player presses Escape
+- **THEN** the Court screen remains active, no modal closes, and Pause does not open
 
 #### Scenario: Confirm key does not re-trigger world interaction
 
@@ -121,7 +133,7 @@ The game SHALL route `Escape` to the top non-blocking modal or dialogue first an
 
 ### Requirement: Block contextual shortcuts outside play
 
-While the title screen, Jail screen, police encounter, dialogue, or another modal is active, `P` and `I`/`Tab` MUST be ignored. `P` MUST open or close Pause only with an empty modal stack while `playing`, and `I`/`Tab` MUST toggle the inventory screen only while `playing` with no blocking modal.
+While the title screen, Jail screen, Court screen, police encounter, dialogue, or another modal is active, `P` and `I`/`Tab` MUST be ignored. `P` MUST open or close Pause only with an empty modal stack while `playing`, and `I`/`Tab` MUST toggle the inventory screen only while `playing` with no blocking modal.
 
 #### Scenario: Pause and inventory shortcuts while playing
 
@@ -131,7 +143,7 @@ While the title screen, Jail screen, police encounter, dialogue, or another moda
 
 #### Scenario: Pause and inventory shortcuts ignored in blocking contexts
 
-- **GIVEN** the title screen, Jail screen, police encounter, dialogue, or another modal is active
+- **GIVEN** the title screen, Jail screen, Court screen, police encounter, dialogue, or another modal is active
 - **WHEN** the player presses `P` or `I`/`Tab`
 - **THEN** neither pause nor inventory opens and input remains owned by the active context
 
@@ -159,13 +171,25 @@ Audio SHALL be created or resumed only after the first trusted user gesture on t
 
 ### Requirement: Jailed session blocks play
 
-When the game enters the jailed state, the shell SHALL show a non-dismissible Jail screen and block sales, movement, charity, dialogue, saving, and other world actions until the player pays bail, serves jail time, loads a save, or starts a new game.
+When the game enters `jailed`, the shell SHALL show a non-dismissible Jail screen blocking sales, movement, charity, dialogue, saving, and world actions until bail, serving time, trial resolution, load, or new game. `REQUEST_TRIAL` replaces Jail with the non-dismissible Court screen; dismissal closes it to the world, and a jailed verdict replaces it with Jail. Jail SHALL offer Request Trial (disabled with reason when used), Pay Bail, Serve Time, Load Game, and New Game.
 
 #### Scenario: Jail screen is active
 
 - **GIVEN** the player has been jailed
 - **WHEN** the Jail screen is visible
-- **THEN** the game does not accept street-sale, movement, charity, dialogue, or saving actions and offers Pay Bail, Serve Time, Load Game, and New Game actions
+- **THEN** the game does not accept street-sale, movement, charity, dialogue, or saving actions and offers Pay Bail, Serve Time, Request Trial, Load Game, and New Game
+
+#### Scenario: Request trial and verdict transition screens
+
+- **GIVEN** the Jail screen is open with a trial available
+- **WHEN** the player requests a trial and plays to a dismissed or jailed verdict
+- **THEN** the Court screen replaces the Jail screen with input blocked, then a dismissed verdict closes to the world and a jailed verdict returns to the Jail screen with Request Trial disabled
+
+#### Scenario: Court screen blocks world actions and shortcuts
+
+- **GIVEN** the game status is `court`
+- **WHEN** the player presses Escape, P, I, or Tab or attempts a manual save
+- **THEN** none of those actions escape or dismiss the Court screen, pause opens, inventory opens, or a save is written
 
 ### Requirement: Show startup content validation error
 

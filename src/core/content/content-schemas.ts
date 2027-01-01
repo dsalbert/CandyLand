@@ -163,6 +163,18 @@ export interface SupplierDefinition {
   maxStock: number;
 }
 
+export interface TrialApproachDefinition {
+  id: string;
+  name: string;
+  description: string;
+  /** Base success probability in 0..1. */
+  successChance: number;
+  /** Additional success probability scaled by clamped reputation/maxReputation. */
+  reputationSuccessBonus: number;
+  /** Positive integer persuasion added on a successful argument. */
+  persuasionPoints: number;
+}
+
 export interface BalanceConfig {
   baseSaleSuccess: number;
   heatPenaltyPerHeatPoint: number;
@@ -205,6 +217,15 @@ export interface BalanceConfig {
     confiscateMoneyPercent: number;
     confiscateCandyPercent: number;
     heatAfterBooking: number;
+  };
+  court: {
+    rounds: number;
+    persuasionToDismiss: number;
+    persuasionToReduce: number;
+    argumentTimeCostMinutes: number;
+    bailReductionPercent: number;
+    bailIncreasePercent: number;
+    extraSentenceDays: number;
   };
   charity: {
     moneyPerHeatPoint: number;
@@ -291,6 +312,7 @@ export interface ContentDataset {
   channels: SalesChannelDefinition[];
   charities: CharityDefinition[];
   suppliers: SupplierDefinition[];
+  trialApproaches: TrialApproachDefinition[];
   cityObjects: CityObjectDefinition[];
   buildings: BuildingDefinition[];
   /** Map contracts keyed by district/building `tilemapKey`. */

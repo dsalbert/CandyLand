@@ -20,6 +20,7 @@ import {
   SequenceIdGenerator,
   createTestRegistry,
   createTestState,
+  findSeed,
   makeEnvelope,
   mutateState,
 } from '../helpers/fixtures';
@@ -159,7 +160,7 @@ describe('session autosave trigger', () => {
     expect(failedBribe.error).toBeUndefined();
     expect(failedBribe.state.status).toBe('jailed');
     expect(failedBribe.state.clock).toEqual({ day: 2, minutes: 3 });
-    expect(failedBribe.state.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(failedBribe.state.jail).toEqual({ releaseDay: 3, bailAmount: 100, trialUsed: false });
     expect(await jailedSetup.storage.read('autosave')).toBeNull();
 
     const encounterSetup = createSession();
@@ -180,6 +181,62 @@ describe('session autosave trigger', () => {
     expect(sale.state.status).toBe('policeEncounter');
     expect(sale.state.clock).toEqual({ day: 2, minutes: 5 });
     expect(await encounterSetup.storage.read('autosave')).toBeNull();
+  });
+
+  it('blocks manual save in court and autosaves only a dismissed midnight verdict', async () => {
+    const content = createTestRegistry();
+    const seed = findSeed((rolls) => rolls[0]! < 0.75, 1, 'court-autosave');
+    const courtBase = mutateState(createTestState(seed, content), (draft) => {
+      draft.status = 'court';
+      draft.clock = { day: 1, minutes: 1435 };
+      draft.money = 150;
+      draft.heat = 10;
+      draft.channels[channelId('home')]!.unlocked = true;
+      draft.trial = {
+        round: 3,
+        persuasion: 3,
+        usedApproachIds: ['character-witness', 'procedural-motion'],
+        releaseDay: 2,
+        bailAmount: 100,
+      };
+      delete draft.jail;
+    });
+    const dismissSetup = createSession();
+    const rawManual = serializeEnvelope(
+      makeEnvelope(courtBase, { slotId: 'slot-1' }),
+    );
+    dismissSetup.storage.setRaw('slot-1', rawManual);
+    await dismissSetup.session.load('slot-1');
+    expect(dismissSetup.session.canSave()).toBe(false);
+    await expect(dismissSetup.session.save('slot-2')).rejects.toMatchObject({
+      code: 'not-saveable',
+    });
+    const dismissed = await dismissSetup.session.dispatch({
+      type: 'PRESENT_ARGUMENT',
+      approachId: 'calm-testimony',
+    });
+    expect(dismissed.error).toBeUndefined();
+    expect(dismissed.state.status).toBe('playing');
+    expect(dismissed.state.clock).toEqual({ day: 2, minutes: 5 });
+    expect(dismissed.state.money).toBe(140);
+    const auto = await dismissSetup.storage.read('autosave');
+    expect(auto?.state).toEqual(dismissed.state);
+    expect(dismissSetup.storage.getRaw('slot-1')).toBe(rawManual);
+
+    const upheldBase = mutateState(courtBase, (draft) => {
+      draft.trial!.persuasion = 0;
+    });
+    const upheldSetup = createSession();
+    await loadStateIntoSession(upheldSetup.session, upheldSetup.storage, upheldBase);
+    const upheld = await upheldSetup.session.dispatch({
+      type: 'PRESENT_ARGUMENT',
+      approachId: 'calm-testimony',
+    });
+    expect(upheld.error).toBeUndefined();
+    expect(upheld.state.status).toBe('jailed');
+    expect(upheld.state.clock).toEqual({ day: 2, minutes: 5 });
+    expect(upheld.state.money).toBe(150);
+    expect(await upheldSetup.storage.read('autosave')).toBeNull();
   });
 
   it('does not autosave invalid commands and evaluates eligibility deterministically', async () => {
@@ -208,7 +265,7 @@ describe('session autosave trigger', () => {
     expect(shouldAutosave(state, { state: encounterState, events: [] }, { type: 'OFFER_BRIBE' })).toBe(false);
     const jailedState = mutateState(dayAdvanced, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 3, bailAmount: 100 };
+      draft.jail = { releaseDay: 3, bailAmount: 100, trialUsed: false };
     });
     expect(shouldAutosave(state, { state: jailedState, events: [] }, { type: 'ACCEPT_ARREST' })).toBe(false);
 
@@ -266,6 +323,8 @@ describe('playtime metadata carry-forward', () => {
     expect(isPlaytimeActive('playing', true)).toBe(true);
     expect(isPlaytimeActive('playing', false)).toBe(false);
     expect(isPlaytimeActive('jailed', true)).toBe(false);
+    expect(isPlaytimeActive('court', true)).toBe(false);
+    expect(isPlaytimeActive('policeEncounter', true)).toBe(true);
   });
 
   it('keeps deterministic state and events identical regardless of playtime accumulation', async () => {

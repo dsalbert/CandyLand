@@ -128,7 +128,7 @@ test.describe('police threshold and resolution flows', () => {
     expect(jailed.money).toBe(28);
     expect(jailed.heat).toBe(25);
     expect(jailed.inventory).toEqual({ 'sour-strawberry': 2 });
-    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(jailed.police.encounterId).toBeUndefined();
     expect(jailed.stats.bribesAttempted).toBe(1);
     expect(jailed.clock).toEqual({ day: 1, minutes: 495 });
@@ -166,7 +166,7 @@ test.describe('police threshold and resolution flows', () => {
     expect(await readState(page)).toEqual(jailed);
 
     // With Pay Bail unaffordable, focus starts on Serve Time; move down to Load Game.
-    await pressKeys(page, ['ArrowDown']);
+    await pressKeys(page, ['ArrowDown', 'ArrowDown']);
     await page.keyboard.press('Enter');
     await waitForUiText(page, 'Save / Load');
     await clickSaveSlotRow(page, 0);
@@ -211,7 +211,7 @@ test.describe('police threshold and resolution flows', () => {
     expect(jailed.money).toBe(13);
     expect(jailed.heat).toBe(25);
     expect(jailed.inventory).toEqual({ 'sour-strawberry': 2 });
-    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(jailed.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(jailed.police.encounterId).toBeUndefined();
     expect(jailed.rng).toEqual(beforeArrest.rng);
     expect(jailed.clock).toEqual(beforeArrest.clock);
@@ -227,7 +227,7 @@ test.describe('police threshold and resolution flows', () => {
     expect(events).not.toContain('BribeRejected');
 
     // With Pay Bail unaffordable, focus starts on Serve Time; move to Load Game then New Game.
-    await pressKeys(page, ['ArrowDown', 'ArrowDown']);
+    await pressKeys(page, ['ArrowDown', 'ArrowDown', 'ArrowDown']);
     await page.keyboard.press('Enter');
     const restarted = await waitForState(
       page,

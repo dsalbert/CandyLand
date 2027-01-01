@@ -135,7 +135,7 @@ test.describe('Interactive city objects', () => {
     const autosave = await waitForStoredSave(page, 'autosave');
     expect(autosave.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(autosave.contentVersion).toBe(CONTENT_VERSION);
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CONTENT_VERSION).toBe('1.7.0');
     expect(autosave.state.clock).toEqual({ day: 2, minutes: 45 });
     expect(autosave.state.heat).toBe(39);
     expect(autosave.state.rng).toEqual(before.rng);

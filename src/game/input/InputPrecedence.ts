@@ -4,7 +4,8 @@ export type InputContext =
   | 'modal'
   | 'pause'
   | 'policeEncounter'
-  | 'jailed';
+  | 'jailed'
+  | 'court';
 
 export type FocusDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -37,7 +38,7 @@ export const MODAL_CLOSE_SUPPRESSION_MS = 150;
  * - world: active session playing with an empty modal stack
  * - modal: any dismissible gameplay modal/dialogue/save-load on top
  * - pause: pause menu is the top modal
- * - policeEncounter / jailed: non-dismissible blocking states
+ * - policeEncounter / jailed / court: non-dismissible blocking states
  */
 export function resolveInputAction(
   keyCode: string,
@@ -77,7 +78,11 @@ export function resolveInputAction(
     return { type: 'none', key: keyCode };
   }
 
-  if (context === 'policeEncounter' || context === 'jailed') {
+  if (
+    context === 'policeEncounter' ||
+    context === 'jailed' ||
+    context === 'court'
+  ) {
     if (isActionKey) return { type: 'activate', key: keyCode };
     if (direction) return { type: 'moveFocus', key: keyCode, direction };
     return { type: 'none', key: keyCode };

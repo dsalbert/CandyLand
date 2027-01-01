@@ -10,6 +10,8 @@ import type {
   LearnSkillCommand,
   OfferBribeCommand,
   PayBailCommand,
+  PresentArgumentCommand,
+  RequestTrialCommand,
   RestOrAdvanceTimeCommand,
   RunPassiveSaleCommand,
   SellCandyCommand,
@@ -37,6 +39,10 @@ import {
   payBailHandler,
   serveJailTimeHandler,
 } from '@core/systems/justice-system';
+import {
+  presentArgumentHandler,
+  requestTrialHandler,
+} from '@core/systems/court-system';
 import { learnSkillHandler } from '@core/systems/progression-system';
 import { buyCandyStockHandler } from '@core/systems/restock-system';
 import { sellCandyHandler } from '@core/systems/sales-system';
@@ -65,6 +71,8 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
   'BRIBE_POLICE',
   'PAY_BAIL',
   'SERVE_JAIL_TIME',
+  'REQUEST_TRIAL',
+  'PRESENT_ARGUMENT',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
   'ENTER_BUILDING',
@@ -76,7 +84,12 @@ const KNOWN_COMMAND_TYPES = new Set<string>([
 ]);
 
 const ENCOUNTER_COMMAND_TYPES = new Set<string>(['OFFER_BRIBE', 'ACCEPT_ARREST']);
-const JAIL_COMMAND_TYPES = new Set<string>(['PAY_BAIL', 'SERVE_JAIL_TIME']);
+const JAIL_COMMAND_TYPES = new Set<string>([
+  'PAY_BAIL',
+  'SERVE_JAIL_TIME',
+  'REQUEST_TRIAL',
+]);
+const COURT_COMMAND_TYPES = new Set<string>(['PRESENT_ARGUMENT']);
 
 function isFacing(value: unknown): value is Facing {
   return typeof value === 'string' && (FACINGS as readonly string[]).includes(value);
@@ -154,7 +167,15 @@ export function transition(
       return commandError(
         state,
         'INVALID_STATUS',
-        'Only PAY_BAIL and SERVE_JAIL_TIME are allowed while jailed.',
+        'Only PAY_BAIL, SERVE_JAIL_TIME, and REQUEST_TRIAL are allowed while jailed.',
+      );
+    }
+  } else if (state.status === 'court') {
+    if (!COURT_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        'Only PRESENT_ARGUMENT is allowed while in court.',
       );
     }
   } else if (state.status === 'policeEncounter') {
@@ -178,6 +199,13 @@ export function transition(
         state,
         'INVALID_STATUS',
         `${rawType} is only valid while jailed.`,
+      );
+    }
+    if (COURT_COMMAND_TYPES.has(rawType)) {
+      return commandError(
+        state,
+        'INVALID_STATUS',
+        `${rawType} is only valid while in court.`,
       );
     }
   } else {
@@ -212,6 +240,16 @@ export function transition(
       break;
     case 'SERVE_JAIL_TIME':
       result = serveJailTimeHandler(state, command as ServeJailTimeCommand, content);
+      break;
+    case 'REQUEST_TRIAL':
+      result = requestTrialHandler(state, command as RequestTrialCommand, content);
+      break;
+    case 'PRESENT_ARGUMENT':
+      result = presentArgumentHandler(
+        state,
+        command as PresentArgumentCommand,
+        content,
+      );
       break;
     case 'REST_OR_ADVANCE_TIME':
       result = restOrAdvanceTimeHandler(state, command as RestOrAdvanceTimeCommand, content);

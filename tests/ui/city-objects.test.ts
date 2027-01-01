@@ -54,7 +54,7 @@ describe('city object selector', () => {
 
     const jailed = mutateState(state, (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     const blocked = selectCityObjectView(jailed, content, restObject);
     expect(blocked.canRest).toBe(false);

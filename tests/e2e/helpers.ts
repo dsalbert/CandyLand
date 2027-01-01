@@ -14,7 +14,7 @@ export const SEED_BRIBE_SUCCESS = 'e2e-sale-success-bribe-success-5';
 export const SEED_BRIBE_FAIL = 'e2e-sale-success-bribe-fail-13';
 
 export const CONTENT_VERSION = APP_CONTENT_VERSION;
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
 
@@ -44,7 +44,14 @@ export interface GameStateSnapshot {
   npcs: Record<string, { relationship: number; interactions: number }>;
   channels: Record<string, { unlocked: boolean; salesCompleted: number }>;
   police: { encounterId?: string; nextEncounterSeq: number };
-  jail?: { releaseDay: number; bailAmount: number };
+  jail?: { releaseDay: number; bailAmount: number; trialUsed: boolean };
+  trial?: {
+    round: number;
+    persuasion: number;
+    usedApproachIds: string[];
+    releaseDay: number;
+    bailAmount: number;
+  };
   flags: { firstSaleCompleted: boolean; metSupplier: boolean };
   stats: {
     salesCompleted: number;

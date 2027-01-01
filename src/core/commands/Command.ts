@@ -46,6 +46,15 @@ export interface ServeJailTimeCommand {
   type: 'SERVE_JAIL_TIME';
 }
 
+export interface RequestTrialCommand {
+  type: 'REQUEST_TRIAL';
+}
+
+export interface PresentArgumentCommand {
+  type: 'PRESENT_ARGUMENT';
+  approachId: string;
+}
+
 export interface RestOrAdvanceTimeCommand {
   type: 'REST_OR_ADVANCE_TIME';
 }
@@ -98,6 +107,8 @@ export type DomainCommand =
   | BribePoliceCommand
   | PayBailCommand
   | ServeJailTimeCommand
+  | RequestTrialCommand
+  | PresentArgumentCommand
   | RestOrAdvanceTimeCommand
   | TravelToDistrictCommand
   | EnterBuildingCommand
@@ -119,6 +130,7 @@ export type TimeCostCommandType =
   | 'OFFER_BRIBE'
   | 'BRIBE_POLICE'
   | 'PAY_BAIL'
+  | 'PRESENT_ARGUMENT'
   | 'REST_OR_ADVANCE_TIME'
   | 'TRAVEL_TO_DISTRICT'
   | 'RUN_PASSIVE_SALE';
@@ -133,6 +145,8 @@ export const DOMAIN_COMMAND_TYPES: readonly DomainCommand['type'][] = [
   'BRIBE_POLICE',
   'PAY_BAIL',
   'SERVE_JAIL_TIME',
+  'REQUEST_TRIAL',
+  'PRESENT_ARGUMENT',
   'REST_OR_ADVANCE_TIME',
   'TRAVEL_TO_DISTRICT',
   'ENTER_BUILDING',

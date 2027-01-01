@@ -1,4 +1,4 @@
-export type GameStatus = 'playing' | 'policeEncounter' | 'jailed';
+export type GameStatus = 'playing' | 'policeEncounter' | 'jailed' | 'court';
 
 export type Facing = 'up' | 'down' | 'left' | 'right';
 
@@ -12,6 +12,6 @@ export interface GameClock {
   minutes: number;
 }
 
-export const GAME_STATUSES: readonly GameStatus[] = ['playing', 'policeEncounter', 'jailed'];
+export const GAME_STATUSES: readonly GameStatus[] = ['playing', 'policeEncounter', 'jailed', 'court'];
 export const FACINGS: readonly Facing[] = ['up', 'down', 'left', 'right'];
 export const MINUTES_PER_DAY = 1440;

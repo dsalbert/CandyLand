@@ -13,6 +13,7 @@ import {
   migrateV2ToV3,
   migrateV3ToV4,
   migrateV4ToV5,
+  migrateV5ToV6,
   npcId,
   parseEnvelope,
   parseEnvelopeBeforeMigration,
@@ -45,8 +46,8 @@ describe('save envelope serialization', () => {
     const parsed = parseEnvelope(json);
     expect(parsed).toEqual(envelope);
     expect(parsed.format).toBe('candyland-save');
-    expect(CURRENT_SCHEMA_VERSION).toBe(5);
-    expect(CONTENT_VERSION).toBe('1.6.0');
+    expect(CURRENT_SCHEMA_VERSION).toBe(6);
+    expect(CONTENT_VERSION).toBe('1.7.0');
     expect(parsed.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(parsed.contentVersion).toBe('1.0.0');
     expect(parsed.saveId).toBe('save-abc');
@@ -179,12 +180,13 @@ describe('save migrations', () => {
     registry.register(2, migrateV2ToV3);
     registry.register(3, migrateV3ToV4);
     registry.register(4, migrateV4ToV5);
+    registry.register(5, migrateV5ToV6);
     expect(registry.has(0)).toBe(true);
     expect(registry.has(1)).toBe(true);
     expect(registry.has(2)).toBe(true);
     expect(registry.has(3)).toBe(true);
     const migrated = registry.migrate(v0, { content }) as unknown as typeof current;
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.state.flags).toEqual({ firstSaleCompleted: false, metSupplier: false });
     expect(migrated.state).toEqual(state);
     expect((v0 as { schemaVersion: number }).schemaVersion).toBe(0);
@@ -212,7 +214,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = freshDefault.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.contentVersion).toBe('1.0.0');
     const migratedState = migrated.state as GameState;
     expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
@@ -266,7 +268,7 @@ describe('save migrations', () => {
 
     expect(() => migrateV2ToV3(legacy)).toThrow(/requires an active content registry/);
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.contentVersion).toBe('1.2.0');
     const migratedState = migrated.state as GameState;
     expect(Object.prototype.hasOwnProperty.call(migratedState, 'jail')).toBe(false);
@@ -369,7 +371,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const playingOriginal = JSON.parse(JSON.stringify(playingEnvelope));
     const migratedPlaying = defaultMigrationRegistry.migrate(playingEnvelope, { content });
-    expect(migratedPlaying.schemaVersion).toBe(5);
+    expect(migratedPlaying.schemaVersion).toBe(6);
     expect(migratedPlaying.contentVersion).toBe('1.3.0');
     expect(migratedPlaying.saveId).toBe('save-v3-playing');
     expect(migratedPlaying.slotId).toBe('slot-2');
@@ -390,7 +392,7 @@ describe('save migrations', () => {
       ...makeEnvelope(encounter, { schemaVersion: 3, contentVersion: '1.3.0' }),
     } as unknown as RawSaveEnvelope;
     const migratedEncounter = defaultMigrationRegistry.migrate(encounterEnvelope, { content });
-    expect(migratedEncounter.schemaVersion).toBe(5);
+    expect(migratedEncounter.schemaVersion).toBe(6);
     expect(migratedEncounter.state).toEqual(encounter);
     expect(
       Object.prototype.hasOwnProperty.call(migratedEncounter.state as object, 'jail'),
@@ -422,7 +424,7 @@ describe('save migrations', () => {
     } as unknown as RawSaveEnvelope;
     const original = JSON.parse(JSON.stringify(legacy));
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.contentVersion).toBe('1.3.0');
     expect(migrated.saveId).toBe('save-v3-arrested');
     expect(migrated.slotId).toBe('slot-3');
@@ -430,7 +432,7 @@ describe('save migrations', () => {
     expect(migrated.playtimeMs).toBe(9999);
     const migratedState = migrated.state as GameState;
     expect(migratedState.status).toBe('jailed');
-    expect(migratedState.jail).toEqual({ releaseDay: 3, bailAmount: 100 });
+    expect(migratedState.jail).toEqual({ releaseDay: 3, bailAmount: 100, trialUsed: false });
     expect(migratedState.clock).toEqual({ day: 2, minutes: 600 });
     expect(migratedState.money).toBe(75);
     expect(migratedState.heat).toBe(25);
@@ -460,7 +462,7 @@ describe('save migrations', () => {
     const migrated = defaultMigrationRegistry.migrate(legacy, { content });
     const migratedState = migrated.state as GameState;
     expect(migratedState.status).toBe('jailed');
-    expect(migratedState.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(migratedState.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(migratedState.money).toBe(30);
     expect(migratedState.inventory).toEqual({ [itemId('sour-strawberry')]: 1 });
     expect(migratedState.heat).toBe(0);
@@ -502,7 +504,7 @@ describe('save migrations', () => {
       state: malformed,
     } as unknown as RawSaveEnvelope;
     const migratedMalformed = defaultMigrationRegistry.migrate(malformedEnvelope, { content });
-    expect(migratedMalformed.schemaVersion).toBe(5);
+    expect(migratedMalformed.schemaVersion).toBe(6);
     const malformedState = migratedMalformed.state as Record<string, unknown>;
     expect(malformedState.status).toBe('jailed');
     expect(malformedState.clock).toEqual({ day: 0, minutes: 0 });
@@ -515,5 +517,163 @@ describe('save migrations', () => {
     expect(issues).toMatch(/money/);
     expect(issues).toMatch(/heat/);
     expect(issues).toMatch(/inventory/);
+  });
+
+  it('migrates schema v5 jailed and playing saves to v6 with trialUsed backfill', () => {
+    const content = createTestRegistry();
+    const jailed = createTestState('v5-jailed', content);
+    jailed.status = 'jailed';
+    jailed.clock = { day: 1, minutes: 480 };
+    jailed.money = 77;
+    jailed.heat = 25;
+    jailed.rng = { s: 123456 };
+    delete (jailed as unknown as Record<string, unknown>).trial;
+    (jailed as unknown as Record<string, unknown>).jail = {
+      releaseDay: 2,
+      bailAmount: 100,
+    };
+    const jailedEnvelope = {
+      ...makeEnvelope(jailed, {
+        schemaVersion: 5,
+        contentVersion: '1.6.0',
+        saveId: 'save-v5-jailed',
+        slotId: 'slot-3',
+        savedAt: '2026-10-01T08:30:00.000Z',
+        playtimeMs: 12345,
+      }),
+    } as unknown as RawSaveEnvelope;
+    const jailedOriginal = JSON.parse(JSON.stringify(jailedEnvelope));
+    expect(validateGameState(jailedEnvelope.state as GameState, content).join('\n')).toMatch(
+      /trialUsed/,
+    );
+
+    const direct = migrateV5ToV6(jailedEnvelope);
+    expect(direct.schemaVersion).toBe(6);
+    expect((direct.state as GameState).jail).toEqual({
+      releaseDay: 2,
+      bailAmount: 100,
+      trialUsed: false,
+    });
+
+    const migratedJailed = defaultMigrationRegistry.migrate(jailedEnvelope, { content });
+    expect(migratedJailed.schemaVersion).toBe(6);
+    expect(migratedJailed.contentVersion).toBe('1.6.0');
+    expect(migratedJailed.saveId).toBe('save-v5-jailed');
+    expect(migratedJailed.slotId).toBe('slot-3');
+    expect(migratedJailed.savedAt).toBe('2026-10-01T08:30:00.000Z');
+    expect(migratedJailed.playtimeMs).toBe(12345);
+    const migratedJailedState = migratedJailed.state as GameState;
+    expect(migratedJailedState.status).toBe('jailed');
+    expect(migratedJailedState.jail).toEqual({
+      releaseDay: 2,
+      bailAmount: 100,
+      trialUsed: false,
+    });
+    expect(Object.prototype.hasOwnProperty.call(migratedJailedState, 'trial')).toBe(false);
+    expect(migratedJailedState.money).toBe(77);
+    expect(migratedJailedState.heat).toBe(25);
+    expect(migratedJailedState.rng).toEqual({ s: 123456 });
+    expect(validateGameState(migratedJailedState, content)).toEqual([]);
+    expect(jailedEnvelope).toEqual(jailedOriginal);
+
+    const playing = createTestState('v5-playing', content);
+    playing.money = 42;
+    playing.rng = { s: 424242 };
+    (playing as unknown as Record<string, unknown>).customPreserved = { keep: true };
+    const playingEnvelope = {
+      ...makeEnvelope(playing, {
+        schemaVersion: 5,
+        contentVersion: '1.6.0',
+        saveId: 'save-v5-playing',
+        slotId: 'slot-1',
+        savedAt: '2026-10-02T09:00:00.000Z',
+        playtimeMs: 456,
+      }),
+    } as unknown as RawSaveEnvelope;
+    const playingOriginal = JSON.parse(JSON.stringify(playingEnvelope));
+    const migratedPlaying = defaultMigrationRegistry.migrate(playingEnvelope, { content });
+    expect(migratedPlaying.schemaVersion).toBe(6);
+    expect(migratedPlaying.saveId).toBe('save-v5-playing');
+    expect(migratedPlaying.playtimeMs).toBe(456);
+    const migratedPlayingState = migratedPlaying.state as GameState;
+    expect(Object.prototype.hasOwnProperty.call(migratedPlayingState, 'jail')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(migratedPlayingState, 'trial')).toBe(false);
+    expect(migratedPlayingState.money).toBe(42);
+    expect(migratedPlayingState.rng).toEqual({ s: 424242 });
+    expect((migratedPlayingState as unknown as Record<string, unknown>).customPreserved).toEqual({
+      keep: true,
+    });
+    expect(validateGameState(migratedPlayingState, content)).toEqual([]);
+    expect(playingEnvelope).toEqual(playingOriginal);
+  });
+
+  it('preserves malformed and existing trialUsed fields in schema 5 -> 6 migration for validation', () => {
+    const content = createTestRegistry();
+    const used = createTestState('v5-trial-used', content);
+    used.status = 'jailed';
+    used.jail = { releaseDay: 2, bailAmount: 100, trialUsed: true };
+    const usedEnvelope = {
+      ...makeEnvelope(used, { schemaVersion: 5 }),
+    } as unknown as RawSaveEnvelope;
+    const migratedUsed = migrateV5ToV6(usedEnvelope);
+    expect((migratedUsed.state as GameState).jail?.trialUsed).toBe(true);
+
+    const malformed = { ...used } as unknown as Record<string, unknown>;
+    malformed.jail = { releaseDay: 2, bailAmount: 100 };
+    const malformedEnvelope = {
+      ...makeEnvelope(used, { schemaVersion: 5 }),
+      state: malformed,
+    } as unknown as RawSaveEnvelope;
+    const migratedMalformed = migrateV5ToV6(malformedEnvelope);
+    expect((migratedMalformed.state as GameState).jail).toEqual({
+      releaseDay: 2,
+      bailAmount: 100,
+      trialUsed: false,
+    });
+
+    const nonObject = { ...used } as unknown as Record<string, unknown>;
+    nonObject.jail = 'bad';
+    const nonObjectEnvelope = {
+      ...makeEnvelope(used, { schemaVersion: 5 }),
+      state: nonObject,
+    } as unknown as RawSaveEnvelope;
+    const migratedNonObject = migrateV5ToV6(nonObjectEnvelope);
+    expect((migratedNonObject.state as unknown as Record<string, unknown>).jail).toBe('bad');
+    expect(
+      validateGameState(migratedNonObject.state as GameState, content).join('\n'),
+    ).toMatch(/jail must be an object/);
+
+    const malformedFlag = { ...used } as unknown as Record<string, unknown>;
+    malformedFlag.jail = { releaseDay: 2, bailAmount: 100, trialUsed: 'bad' };
+    const malformedFlagEnvelope = {
+      ...makeEnvelope(used, { schemaVersion: 5 }),
+      state: malformedFlag,
+    } as unknown as RawSaveEnvelope;
+    const migratedFlag = migrateV5ToV6(malformedFlagEnvelope);
+    expect(
+      (migratedFlag.state as unknown as Record<string, unknown>).jail,
+    ).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: 'bad' });
+    expect(
+      validateGameState(migratedFlag.state as GameState, content).join('\n'),
+    ).toMatch(/jail\.trialUsed must be a boolean/);
+
+    const strayTrial = createTestState('v5-stray-trial', content);
+    (strayTrial as unknown as Record<string, unknown>).trial = {
+      round: 1,
+      persuasion: 0,
+      usedApproachIds: [],
+      releaseDay: 2,
+      bailAmount: 100,
+    };
+    const strayEnvelope = {
+      ...makeEnvelope(strayTrial, { schemaVersion: 5 }),
+    } as unknown as RawSaveEnvelope;
+    const migratedStray = migrateV5ToV6(strayEnvelope);
+    expect(
+      (migratedStray.state as unknown as Record<string, unknown>).trial,
+    ).toEqual((strayTrial as unknown as Record<string, unknown>).trial);
+    expect(
+      validateGameState(migratedStray.state as GameState, content).join('\n'),
+    ).toMatch(/trial must be absent unless status is court/);
   });
 });

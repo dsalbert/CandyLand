@@ -156,7 +156,7 @@ describe('OFFER_BRIBE and ACCEPT_ARREST', () => {
     expect(next.inventory[candy]).toBe(5);
     expect(next.heat).toBe(25);
     expect(next.status).toBe('jailed');
-    expect(next.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(next.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(next.police.encounterId).toBeUndefined();
     expect(next.clock).toEqual({ day: 1, minutes: 485 });
     expect(next.stats.bribesAttempted).toBe(1);
@@ -199,7 +199,7 @@ describe('OFFER_BRIBE and ACCEPT_ARREST', () => {
     expect(arrest.error).toBeUndefined();
     expect(arrest.state.status).toBe('jailed');
     expect(arrest.state.money).toBe(8);
-    expect(arrest.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(arrest.state.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
   });
 
   it('is invalid outside a police encounter', () => {
@@ -223,7 +223,7 @@ describe('OFFER_BRIBE and ACCEPT_ARREST', () => {
     expect(result.state.money).toBe(23);
     expect(result.state.inventory[candy]).toBe(5);
     expect(result.state.heat).toBe(25);
-    expect(result.state.jail).toEqual({ releaseDay: 2, bailAmount: 100 });
+    expect(result.state.jail).toEqual({ releaseDay: 2, bailAmount: 100, trialUsed: false });
     expect(result.state.rng).toEqual(snapshot.rng);
     expect(result.state.clock).toEqual(snapshot.clock);
     expect(result.state.police.encounterId).toBeUndefined();

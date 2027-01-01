@@ -70,7 +70,7 @@ describe('justice selectors', () => {
     const content = createTestRegistry();
     const jailed = mutateState(createTestState('jail-view', content), (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
       draft.money = 150;
       draft.heat = 25;
       draft.reputation = 5;
@@ -96,12 +96,26 @@ describe('justice selectors', () => {
       bailAffordable: true,
       canPayBail: true,
       canServeTime: true,
+      canRequestTrial: true,
+      trialUsed: false,
       releaseDayText: 'Day 2',
       hasValidJailState: true,
     });
     expect(view.releaseDayDescription).toContain('Day 2');
     expect(view.bailUnavailableReason).toBeUndefined();
+    expect(view.trialUnavailableReason).toBeUndefined();
     expect(view.validationError).toBeUndefined();
+
+    const trialUsed = mutateState(jailed, (draft) => {
+      draft.jail!.trialUsed = true;
+    });
+    const trialUsedView = selectJailView(trialUsed, content);
+    expect(trialUsedView).toMatchObject({
+      canRequestTrial: false,
+      trialUsed: true,
+      canServeTime: true,
+    });
+    expect(trialUsedView.trialUnavailableReason).toMatch(/already used/i);
 
     const poor = mutateState(jailed, (draft) => {
       draft.money = 50;
@@ -119,7 +133,7 @@ describe('justice selectors', () => {
 
     const releaseReached = mutateState(jailed, (draft) => {
       draft.clock.day = 2;
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
     });
     const releaseReachedView = selectJailView(releaseReached, content);
     expect(releaseReachedView.daysRemaining).toBe(0);
@@ -132,7 +146,7 @@ describe('justice selectors', () => {
     const content = createTestRegistry();
     const jailed = mutateState(createTestState('jail-fallback', content), (draft) => {
       draft.status = 'jailed';
-      draft.jail = { releaseDay: 2, bailAmount: 100 };
+      draft.jail = { releaseDay: 2, bailAmount: 100, trialUsed: false };
       draft.money = 150;
     });
     const missingJail = mutateState(jailed, (draft) => {
@@ -146,8 +160,11 @@ describe('justice selectors', () => {
       hasValidJailState: false,
       canPayBail: false,
       canServeTime: false,
+      canRequestTrial: false,
+      trialUsed: false,
       validationError: 'Jail state is missing.',
       bailUnavailableReason: 'Jail state is missing.',
+      trialUnavailableReason: 'Jail state is missing.',
     });
     expect(fallback.releaseDayDescription).toMatch(/valid/i);
 
@@ -158,6 +175,8 @@ describe('justice selectors', () => {
     const notJailedView = selectJailView(notJailed, content);
     expect(notJailedView.canPayBail).toBe(false);
     expect(notJailedView.canServeTime).toBe(false);
+    expect(notJailedView.canRequestTrial).toBe(false);
+    expect(notJailedView.trialUnavailableReason).toMatch(/jailed/i);
   });
 });
 
@@ -187,6 +206,8 @@ describe('Bribe and Jail screen wiring', () => {
     expect(source).toContain("label: 'Pay Bail'");
     expect(source).toContain("id: 'jail-serve-time'");
     expect(source).toContain("label: 'Serve Time'");
+    expect(source).toContain("id: 'jail-request-trial'");
+    expect(source).toContain("label: 'Request Trial'");
     expect(source).toContain("id: 'jail-load-game'");
     expect(source).toContain("label: 'Load Game'");
     expect(source).toContain("id: 'jail-new-game'");
@@ -194,8 +215,10 @@ describe('Bribe and Jail screen wiring', () => {
     expect(source).toContain('selectJailView(');
     expect(source).toContain('this.view.canPayBail');
     expect(source).toContain('this.view.canServeTime');
+    expect(source).toContain('this.view.canRequestTrial');
     expect(source).toContain('this.options.onPayBail()');
     expect(source).toContain('this.options.onServeTime()');
+    expect(source).toContain('this.options.onRequestTrial()');
     expect(source).toContain('wrapTextLimited(');
     expect(source).toContain('Escape: disabled');
     expect(source).toContain('handleBack(): void');
@@ -214,9 +237,12 @@ describe('Bribe and Jail screen wiring', () => {
     const uiSource = read('src/game/scenes/UIScene.ts');
     expect(uiSource).toContain('new BribeScreen(');
     expect(uiSource).toContain('new JailScreen(');
+    expect(uiSource).toContain('new CourtScreen(');
     expect(uiSource).toContain("type: 'BRIBE_POLICE'");
     expect(uiSource).toContain("type: 'PAY_BAIL'");
     expect(uiSource).toContain("type: 'SERVE_JAIL_TIME'");
+    expect(uiSource).toContain("type: 'REQUEST_TRIAL'");
+    expect(uiSource).toContain("type: 'PRESENT_ARGUMENT'");
     expect(uiSource).toContain("status === 'jailed'");
     expect(uiSource).toContain("topKind === 'jail'");
     expect(uiSource).toContain("kind !== 'jail'");
@@ -226,16 +252,21 @@ describe('Bribe and Jail screen wiring', () => {
     expect(uiSource).toContain("'JailBooked'");
     expect(uiSource).toContain("'BailPaid'");
     expect(uiSource).toContain("'JailTimeServed'");
+    expect(uiSource).toContain("'TrialRequested'");
+    expect(uiSource).toContain("'TrialArgumentPresented'");
+    expect(uiSource).toContain("'TrialVerdictReached'");
     expect(uiSource).not.toContain('ArrestScreen');
 
     const modalSource = read('src/ui/ModalStack.ts');
     expect(modalSource).not.toContain("'arrest'");
     expect(modalSource).toContain("'bribe'");
     expect(modalSource).toContain("'jail'");
+    expect(modalSource).toContain("'court'");
 
     const precedenceSource = read('src/game/input/InputPrecedence.ts');
     expect(precedenceSource).not.toContain("'arrested'");
     expect(precedenceSource).toContain("'jailed'");
+    expect(precedenceSource).toContain("'court'");
 
     const stack = new ModalStack();
     stack.push({ id: 'pause', kind: 'pause', dismissible: true });

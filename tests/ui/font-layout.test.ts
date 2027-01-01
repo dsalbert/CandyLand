@@ -7,6 +7,7 @@ import {
   CONTENT_WIDTH,
   GAME_HEIGHT,
   GAME_WIDTH,
+  COURT_SCREEN_PANEL,
   PAUSE_MENU_BUTTON_COUNT,
   PAUSE_MENU_PANEL,
   getPauseMenuButtonRect,
@@ -74,6 +75,7 @@ describe('bitmap font asset and canvas layout contract', () => {
       ['police-encounter', { x: 76, y: 34, width: 488, height: 286 }],
       ['bribe', { x: 80, y: 24, width: 480, height: 312 }],
       ['jail', { x: 64, y: 12, width: 512, height: 336 }],
+      ['court', COURT_SCREEN_PANEL],
     ];
     for (const [name, rect] of frames) {
       expect(isWithinCanvas(rect), name).toBe(true);

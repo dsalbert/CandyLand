@@ -53,6 +53,10 @@ import {
   type BribeActionResult,
 } from '@ui/screens/BribeScreen';
 import { JailScreen } from '@ui/screens/JailScreen';
+import {
+  CourtScreen,
+  type CourtActionResult,
+} from '@ui/screens/CourtScreen';
 import { Toast } from '@ui/widgets/Toast';
 import type { DialogueAction } from '@core/content/content-schemas';
 import type { ScreenBase } from '@ui/screens/ScreenBase';
@@ -204,10 +208,12 @@ export class UIScene extends Phaser.Scene {
     if (topKind === 'pause') return 'pause';
     if (topKind === 'policeEncounter') return 'policeEncounter';
     if (topKind === 'jail') return 'jailed';
+    if (topKind === 'court') return 'court';
     if (topKind) return 'modal';
     const state = this.store.getState();
     if (state.status === 'policeEncounter') return 'policeEncounter';
     if (state.status === 'jailed') return 'jailed';
+    if (state.status === 'court') return 'court';
     return 'world';
   }
 
@@ -268,7 +274,8 @@ export class UIScene extends Phaser.Scene {
       {
         id,
         kind,
-        dismissible: kind !== 'policeEncounter' && kind !== 'jail',
+        dismissible:
+          kind !== 'policeEncounter' && kind !== 'jail' && kind !== 'court',
         screen,
       },
       previousFocus,
@@ -292,7 +299,8 @@ export class UIScene extends Phaser.Scene {
     this.modalStack.replaceTop({
       id,
       kind,
-      dismissible: kind !== 'policeEncounter' && kind !== 'jail',
+      dismissible:
+        kind !== 'policeEncounter' && kind !== 'jail' && kind !== 'court',
       screen,
     });
     const oldScreen = previousFrame.entry.screen;
@@ -353,9 +361,15 @@ export class UIScene extends Phaser.Scene {
         this.clearAllModals();
         this.openJailScreen();
       }
+    } else if (state.status === 'court') {
+      if (topKind !== 'court') {
+        this.clearAllModals();
+        this.openCourtScreen();
+      }
     } else if (
       topKind === 'policeEncounter' ||
-      topKind === 'jail'
+      topKind === 'jail' ||
+      topKind === 'court'
     ) {
       this.closeTopModal();
     }
@@ -800,6 +814,7 @@ export class UIScene extends Phaser.Scene {
       getState: () => this.store.getState(),
       onPayBail: () => this.confirmPayBail(),
       onServeTime: () => this.confirmServeJailTime(),
+      onRequestTrial: () => this.confirmRequestTrial(),
       onLoadGame: () => this.openSaveLoadScreen(false),
       onNewGame: () => {
         this.store.newGame(this.context.defaultSeed);
@@ -823,6 +838,52 @@ export class UIScene extends Phaser.Scene {
     if (result.error) return result.error.message;
     if (this.disposed) return undefined;
     this.syncStatusScreens();
+    return undefined;
+  }
+
+  private async confirmRequestTrial(): Promise<string | undefined> {
+    const result = await this.dispatchDomain({ type: 'REQUEST_TRIAL' });
+    if (result.error) return result.error.message;
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    return undefined;
+  }
+
+  private openCourtScreen(): void {
+    const screen = new CourtScreen(this, {
+      content: this.content,
+      getState: () => this.store.getState(),
+      onPresentArgument: (approachId) =>
+        this.confirmPresentArgument(approachId),
+    });
+    this.pushModal('court', 'court', screen);
+  }
+
+  private async confirmPresentArgument(
+    approachId: string,
+  ): Promise<CourtActionResult | undefined> {
+    const result = await this.dispatchDomain({
+      type: 'PRESENT_ARGUMENT',
+      approachId,
+    });
+    if (result.error) return { message: result.error.message, tone: 'danger' };
+    if (this.disposed) return undefined;
+    this.syncStatusScreens();
+    if (this.modalStack.topKind() !== 'court') return undefined;
+    const presented = result.events.find(
+      (event) => event.type === 'TrialArgumentPresented',
+    );
+    if (presented) {
+      const approachName = this.content.hasTrialApproach(presented.approachId)
+        ? this.content.getTrialApproach(presented.approachId).name
+        : presented.approachId;
+      return {
+        message: presented.success
+          ? `${approachName} succeeded: +${presented.persuasionGained} persuasion (now ${presented.persuasion}).`
+          : `${approachName} failed (${Math.round(presented.chance * 100)}% chance); persuasion stays ${presented.persuasion}.`,
+        tone: presented.success ? 'success' : 'danger',
+      };
+    }
     return undefined;
   }
 
@@ -941,6 +1002,45 @@ export class UIScene extends Phaser.Scene {
         );
         this.audio.playConfirm();
         break;
+      case 'TrialRequested':
+        this.enqueueToast(
+          `Trial requested: ${event.rounds} rounds, $${event.bailAmount} bail, release Day ${event.releaseDay}.`,
+          'info',
+        );
+        this.audio.playConfirm();
+        break;
+      case 'TrialArgumentPresented': {
+        const approachName = this.content.hasTrialApproach(event.approachId)
+          ? this.content.getTrialApproach(event.approachId).name
+          : event.approachId;
+        if (event.success) {
+          this.enqueueToast(
+            `${approachName} succeeded: +${event.persuasionGained} persuasion (now ${event.persuasion}).`,
+            'success',
+          );
+          this.audio.playConfirm();
+        } else {
+          this.enqueueToast(
+            `${approachName} failed (${Math.round(event.chance * 100)}% chance).`,
+            'error',
+          );
+          this.audio.playError();
+        }
+        break;
+      }
+      case 'TrialVerdictReached': {
+        const kind: ToastKind =
+          event.verdict === 'dismissed' || event.verdict === 'reduced'
+            ? 'success'
+            : 'error';
+        this.enqueueToast(event.message, kind);
+        if (event.verdict === 'dismissed' || event.verdict === 'reduced') {
+          this.audio.playConfirm();
+        } else {
+          this.audio.playError();
+        }
+        break;
+      }
       case 'ProactiveBribeAccepted':
         this.enqueueToast(
           `Proactive bribe accepted: paid $${event.cost}, heat -${event.heatReduction}.`,
