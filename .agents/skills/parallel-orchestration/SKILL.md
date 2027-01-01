@@ -1,13 +1,14 @@
 ---
 name: parallel-orchestration
-description: Coordinates parallel worker subagents and diff-based reviews with minimal token usage. Load when decomposing multi-part tasks, dispatching worker subagents, or reviewing worker output.
+description: Default workflow for implementing features and multi-file changes with parallel worker subagents in Git worktrees, diff-based reviews, and minimal token usage. Load when implementing a feature, decomposing tasks, dispatching worker subagents, or reviewing worker output.
 ---
 
 # Cost-Efficient Parallel Orchestration
 
-Follow these rules across orchestrator, worker, and reviewer roles to keep context small, avoid duplicate work, and prevent merge conflicts.
+Use this skill by default when implementing a feature or any non-trivial multi-file change. Follow these rules across orchestrator, worker, and reviewer roles to keep context small, avoid duplicate work, and prevent merge conflicts.
 
 ## 1. Orchestrator Rules (Dispatching)
+- **Attempt multi-agent implementation first.** When implementing a feature or non-trivial change, do not default to solo edits: split the work into independent file-disjoint workstreams, dispatch parallel worker subagents in isolated worktrees, review their diffs, and integrate the result. Fall back to solo implementation only when the change is genuinely trivial or single-file, the work is inherently serial/tightly coupled, or subagent dispatch is unavailable or repeatedly fails; state the concrete reason when falling back. "Solo work is possible" is not a reason to skip multi-agent implementation.
 - **Decompose by disjoint file ownership.** Never assign two parallel workers to the same file or tightly coupled module.
 - **Isolate parallel edits in Git worktrees.** Before spawning multiple editing workers, create one worktree per worker under the persistent host-mounted worktree directory (`${WORKTREES_DIR:-/home/node/worktrees}`), for example `git worktree add -b feat/<task> "${WORKTREES_DIR:-/home/node/worktrees}/wt-<task>"`, and pass the exact target directory in the prompt. Never create worktrees under `/tmp` or `/tmp/bun-tmp`; those paths are ephemeral tmpfs mounts that disappear when the container is stopped or destroyed.
 - **Give narrow, self-contained prompts.** Include only:
@@ -17,6 +18,7 @@ Follow these rules across orchestrator, worker, and reviewer roles to keep conte
   4. Exact test/lint command to run
 - **Avoid dumping broad repo history or full files** into worker prompts; let workers read only what they need.
 - **Escalate models only on failure.** Dispatch on the default cheap worker first. If a worker fails verification twice, re-dispatch to a stronger model or narrower subtask.
+- **Integrate and verify after worker handoffs.** Review each worker diff, merge or apply the verified changes into the target branch/worktree, resolve overlap, then rerun the full relevant verification suite in the integrated workspace before reporting completion.
 
 ## 2. Worker Rules (Execution & Handoff)
 - **Verify workspace first.** Run `pwd` and `git rev-parse --show-toplevel` before editing to confirm you are in the assigned worktree/branch and that its path is under the persistent worktree directory (`${WORKTREES_DIR:-/home/node/worktrees}`), not under `/tmp`.

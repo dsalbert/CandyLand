@@ -66,6 +66,8 @@ metadata:
 
 6. **Implement tasks (loop until done or blocked)**
 
+   For a feature or any non-trivial multi-file task set, try multi-agent implementation by default: load `parallel-orchestration`, partition pending tasks into disjoint file-ownership workstreams, dispatch parallel worker subagents in persistent Git worktrees, review their diffs, and integrate before verifying. Keep `trackingFiles` out of worker scopes so only the orchestrator updates checkboxes after integration and verification. Fall back to solo implementation only for trivial/single-file work or when subagent dispatch is unavailable or fails, and state the reason.
+
    For each pending task:
    - Keep changes to what the task asks for, and tick each task in its task file (the files in `trackingFiles`) as soon as it's done, before starting the next: `- [ ]` → `- [x]`
 
