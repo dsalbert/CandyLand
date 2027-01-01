@@ -22,8 +22,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # Keep this list aligned with docker-compose.yml and the project requirements.
 # build-essential/python3/pkg-config cover npm packages that need native
-# compilation; the other packages support HTTPS, Git, shell scripts, network
-# inspection, and process/port debugging. The Playwright browser runtime
+# compilation; the other packages support HTTPS, Git over SSH, shell scripts,
+# network inspection, and process/port debugging. The Playwright browser runtime
 # libraries below cover the complete Debian 12 dependency sets for Chromium
 # and the opt-in Firefox project (GTK3, dbus-glib, gdk-pixbuf, Pango/Cairo,
 # xcb-shm/X input libs, and GStreamer's libavcodec59); browser binaries
@@ -39,6 +39,7 @@ RUN apt-get update \
         iproute2 \
         jq \
         lsof \
+        openssh-client \
         procps \
         python3 \
         pkg-config \
